@@ -127,6 +127,16 @@ const fileOf = (bytes: Uint8Array, name: string) =>
   new File([copyOf(bytes)], name);
 
 /**
+ * The family names an element's inline style lists, in order. Read from the names rather than the
+ * text, because whether a name serializes quoted is the DOM implementation's choice.
+ */
+function fontFamiliesOf(element: HTMLElement | null | undefined): string[] {
+  return (element?.style.fontFamily ?? "")
+    .split(",")
+    .map((family) => family.trim().replace(/^"(.*)"$/, "$1"));
+}
+
+/**
  * Takes frames until that many guides stand drawn.
  *
  * Each frame is taken inside its own `act`, because what the measurement leaves behind is React
@@ -608,9 +618,10 @@ describe("DocxEditor", () => {
   });
 
   it("renders the text with the fallback fonts handed in by the consumer", () => {
-    const runFont = () =>
-      host.querySelector<HTMLElement>(`.${editorClassNames.run}`)?.style
-        .fontFamily;
+    const runFonts = () =>
+      fontFamiliesOf(
+        host.querySelector<HTMLElement>(`.${editorClassNames.run}`)
+      );
 
     const unmountDefault = render(
       <DocxEditor
@@ -619,7 +630,7 @@ describe("DocxEditor", () => {
         renderImportError={() => null}
       />
     );
-    expect(runFont()).toContain("Noto Serif KR");
+    expect(runFonts()).toContain("Noto Serif KR");
     unmountDefault();
 
     const unmountGiven = render(
@@ -635,7 +646,7 @@ describe("DocxEditor", () => {
       />
     );
     // The name the document declared still leads, and only what follows it changed
-    expect(runFont()).toBe('"Batang", "Noto Serif Devanagari"');
+    expect(runFonts()).toEqual(["Batang", "Noto Serif Devanagari"]);
     unmountGiven();
   });
 
@@ -674,12 +685,12 @@ describe("DocxEditor", () => {
 
     const unmount = render(<Host />);
     const drawn = run();
-    expect(drawn?.style.fontFamily).toBe('"Batang", "Noto Serif Devanagari"');
+    expect(fontFamiliesOf(drawn)).toEqual(["Batang", "Noto Serif Devanagari"]);
 
     act(() => host.querySelector("button")?.click());
     // The very same element, so the new set rebuilt neither the run nor the view around it
     expect(run()).toBe(drawn);
-    expect(run()?.style.fontFamily).toBe('"Batang", "Noto Serif Devanagari"');
+    expect(fontFamiliesOf(run())).toEqual(["Batang", "Noto Serif Devanagari"]);
     unmount();
   });
 
