@@ -197,7 +197,7 @@ function openEditor(sectPr = ""): EditorView {
     )
   );
   // jsdom does not measure text, so a position cannot be found from coordinates
-  view.posAtCoords = () => ({ pos: 1, inside: 0 });
+  view.posAtCoords = () => ({ pos: 1, inside: 0, affinity: 0 });
   return view;
 }
 

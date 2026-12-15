@@ -868,6 +868,7 @@ describe("DocxEditor", () => {
       handle.view.posAtCoords = () => ({
         pos: handle.view.state.selection.head,
         inside: -1,
+        affinity: 0,
       });
     }
 
@@ -976,6 +977,7 @@ describe("DocxEditor", () => {
       handle.view.posAtCoords = () => ({
         pos: handle.view.state.selection.head,
         inside: -1,
+        affinity: 0,
       });
       handle.view.coordsAtPos = (pos) => ({
         left: 0,

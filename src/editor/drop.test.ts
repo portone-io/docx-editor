@@ -32,7 +32,7 @@ function openEditor(body: string = SOURCE): EditorView {
     view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))
   );
   // jsdom does not measure text, so a position cannot be found from coordinates. Pin the drop position to the start of the paragraph
-  view.posAtCoords = () => ({ pos: 1, inside: 0 });
+  view.posAtCoords = () => ({ pos: 1, inside: 0, affinity: 0 });
   mounted.push(() => {
     view.destroy();
     mount.remove();

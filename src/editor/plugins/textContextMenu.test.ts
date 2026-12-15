@@ -53,7 +53,7 @@ function rightClickAt(
   target: Element,
   landing: number
 ): boolean {
-  view.posAtCoords = () => ({ pos: landing, inside: -1 });
+  view.posAtCoords = () => ({ pos: landing, inside: -1, affinity: 0 });
   const event = new MouseEvent("contextmenu", {
     bubbles: true,
     cancelable: true,
