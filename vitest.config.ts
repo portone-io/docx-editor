@@ -8,6 +8,7 @@ export default defineConfig({
   test: {
     dir: "src",
     pool: "threads",
+    setupFiles: ["src/__testing__/releaseKeptObjects.ts"],
     isolate: false,
     passWithNoTests: true,
     /**
