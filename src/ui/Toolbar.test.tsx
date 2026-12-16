@@ -113,6 +113,7 @@ function mount(
   handle.view.posAtCoords = () => ({
     pos: handle.view.state.selection.head,
     inside: -1,
+    affinity: 0,
   });
   return { handle, unmount } satisfies Mounted;
 }

@@ -93,6 +93,7 @@ function mount(bytes: Uint8Array, mode: DocxEditorMode = EDITING) {
   box.current.view.posAtCoords = () => ({
     pos: box.current?.view.state.selection.head ?? 1,
     inside: -1,
+    affinity: 0,
   });
   box.current.view.coordsAtPos = (pos) => ({
     left: 0,

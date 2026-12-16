@@ -440,17 +440,57 @@ describe("a composition opening at a blank", () => {
 });
 
 describe("a press on a blank", () => {
-  it("puts the caret after it", () => {
-    const view = openEditor(`<w:p>${run("Label: ")}${SLOT}</w:p>`);
-    const pos = firstEmptyRun(view.state.doc);
-    const node = view.state.doc.nodeAt(pos);
-    if (!node) throw new Error("no blank");
-    const handled = view.someProp("handleClickOn", (handler) =>
-      handler(view, pos, node, pos, new MouseEvent("click"), true)
+  /** jsdom draws nothing, so the blank is given a box here: 16 pixels wide from x = 100 */
+  function press(
+    view: EditorView,
+    pos: number,
+    {
+      clientX = 104,
+      width = 16,
+      shiftKey = false,
+    }: { clientX?: number; width?: number; shiftKey?: boolean } = {}
+  ): boolean {
+    const blank = view.nodeDOM(pos);
+    if (!(blank instanceof HTMLElement)) {
+      throw new Error("the blank is not drawn");
+    }
+    blank.getBoundingClientRect = () => new DOMRect(100, 0, width, 0);
+    return (
+      view.someProp("handleClick", (handler) =>
+        handler(view, pos, new MouseEvent("click", { clientX, shiftKey }))
+      ) ?? false
     );
+  }
 
-    expect(handled).toBe(true);
+  const LABELLED = `<w:p>${run("Label: ")}${SLOT}</w:p>`;
+
+  it("puts the caret after it from its left half", () => {
+    const view = openEditor(LABELLED);
+    const pos = firstEmptyRun(view.state.doc);
+
+    expect(press(view, pos)).toBe(true);
     expect(view.state.selection.from).toBe(pos + 1);
+  });
+
+  it("leaves a press on the character before it to the editor", () => {
+    const view = openEditor(LABELLED);
+    const pos = firstEmptyRun(view.state.doc);
+
+    expect(press(view, pos, { clientX: 98 })).toBe(false);
+  });
+
+  it("leaves a Shift-click to extend the selection", () => {
+    const view = openEditor(LABELLED);
+    const pos = firstEmptyRun(view.state.doc);
+
+    expect(press(view, pos, { shiftKey: true })).toBe(false);
+  });
+
+  it("leaves alone a run that is not drawn, as nothing there can be pressed", () => {
+    const view = openEditor(LABELLED);
+    const pos = firstEmptyRun(view.state.doc);
+
+    expect(press(view, pos, { clientX: 100, width: 0 })).toBe(false);
   });
 });
 
