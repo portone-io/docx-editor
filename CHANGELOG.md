@@ -1,5 +1,11 @@
 # @portone/docx-editor
 
+## 0.6.10
+
+### Patch Changes
+
+- [#257](https://github.com/portone-io/docx-editor/pull/257) [`7673c62`](https://github.com/portone-io/docx-editor/commit/7673c62f342910b834b7747e0132662269c7333a) Thanks [@dependabot](https://github.com/apps/dependabot)! - With prosemirror-view 1.43 or later, pressing the left half of a highlighted blank (a run with no text) put the caret in front of it, so what was typed carried on the text before the blank instead of filling it; the press puts the caret after the blank again.
+
 ## 0.6.9
 
 ### Patch Changes
