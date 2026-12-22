@@ -141,7 +141,11 @@ function writeMergedFormat(
   if (!merged) return;
   tr.setNodeMarkup(tablePos + 1 + pos, null, {
     ...merged.attrs,
-    ...inheritCellAttrs(source, { tcW: mergedCellWidth(rect, source) }),
+    ...inheritCellAttrs(
+      source,
+      { tcW: mergedCellWidth(rect, source) },
+      "before"
+    ),
   });
 }
 
@@ -200,16 +204,20 @@ function writeSplitFormats(
       const isOriginalSpot = row === rect.top && col === rect.left;
       tr.setNodeMarkup(tablePos + 1 + pos, null, {
         ...cell.attrs,
-        ...inheritCellAttrs(source, {
-          tcW: cellWidthForGridCol(gridCols, col, width, colspan),
-          // Only the cell the merge started at keeps the control the source cell sat inside
-          ...controlAttrs(
-            WRAPPED_CONTROL_ATTRS,
-            isOriginalSpot
-              ? controlFactsOf(WRAPPED_CONTROL_ATTRS, source.attrs)
-              : NO_CONTROL
-          ),
-        }),
+        ...inheritCellAttrs(
+          source,
+          {
+            tcW: cellWidthForGridCol(gridCols, col, width, colspan),
+            // Only the cell the merge started at keeps the control the source cell sat inside
+            ...controlAttrs(
+              WRAPPED_CONTROL_ATTRS,
+              isOriginalSpot
+                ? controlFactsOf(WRAPPED_CONTROL_ATTRS, source.attrs)
+                : NO_CONTROL
+            ),
+          },
+          isOriginalSpot ? "before" : "copy"
+        ),
       });
     }
   }

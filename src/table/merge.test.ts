@@ -60,6 +60,17 @@ function gridShape(table: PMNode): {
   return { size: [map.width, map.height], spans };
 }
 
+const TRACKED = {
+  tcPr:
+    '<w:tcPr><w:shd w:fill="FFFF00"/><w:cellIns w:id="1" w:author="A"/>' +
+    '<w:tcPrChange w:id="2" w:author="A"><w:tcPr/></w:tcPrChange></w:tcPr>',
+};
+
+const tcPrs = (state: EditorState) =>
+  rowsOf(firstTable(state.doc).table).map((current) =>
+    cellsOf(current).map(({ attrs }) => attrs.tcPr)
+  );
+
 describe("canMergeCells", () => {
   it("accepts a rectangular selection of two neighbours", () => {
     expect(
@@ -148,6 +159,13 @@ describe("buildMergeCellsTransaction", () => {
     expect(merged.attrs.tcPr).toBe('<w:tcPr><w:shd w:fill="FFFF00"/></w:tcPr>');
     expect(merged.attrs.format).toEqual({ background: "#ffff00" });
     expect(merged.attrs.colspan).toBe(2);
+  });
+
+  it("leaves the top-left cell the changes tracked on it, which it still is", () => {
+    const doc = tableDoc([row(cell("Left", TRACKED), cell("Right"))]);
+    expect(tcPrs(mergeCellsFrom(doc, "Left", "Right"))).toEqual([
+      [TRACKED.tcPr],
+    ]);
   });
 
   it("widens the merged cell to the grid columns it now covers", () => {
@@ -381,6 +399,17 @@ describe("buildSplitCellTransaction", () => {
       expect(current.attrs.colspan).toBe(1);
       expect(current.attrs.rowspan).toBe(1);
     }
+  });
+
+  it("leaves the changes tracked on the split cell to the one in its spot", () => {
+    const doc = tableDoc([
+      row(cell("Merged", { colspan: 2, ...TRACKED })),
+      row(cell("Left"), cell("Right")),
+    ]);
+    expect(tcPrs(splitCellOf(doc, "Merged"))[0]).toEqual([
+      TRACKED.tcPr,
+      '<w:tcPr><w:shd w:fill="FFFF00"/></w:tcPr>',
+    ]);
   });
 
   it("leaves the content control on the split cell alone and copies it nowhere", () => {
