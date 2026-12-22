@@ -17,6 +17,11 @@
  */
 
 import { Fragment, type Node as PMNode } from "prosemirror-model";
+import {
+  commentsMarkedIn,
+  toContinuedCells,
+  withoutCommentMarkup,
+} from "./continuedCells";
 import { sameSource } from "./sourceEquality";
 import {
   sameStory,
@@ -57,6 +62,7 @@ export function isCommentNode(node: PMNode): boolean {
  *
  * `Fragment.fromArray` joins the text a marker had split, so a document a comment was put into
  * reads the same as it did before the comment, and the two compare equal.
+ * A comment can also reach into a cell continuing a vertical merge, whose markers go the same way.
  */
 export function withoutComments(node: PMNode): PMNode {
   if (node.isLeaf) return node;
@@ -64,7 +70,12 @@ export function withoutComments(node: PMNode): PMNode {
   node.forEach((child) => {
     if (!isCommentNode(child)) kept.push(withoutComments(child));
   });
-  return node.copy(Fragment.fromArray(kept));
+  const content = Fragment.fromArray(kept);
+  const continued = toContinuedCells(node.attrs.continuedCells);
+  const continuedCells = withoutCommentMarkup(continued, () => true);
+  return continuedCells === continued
+    ? node.copy(content)
+    : node.type.create({ ...node.attrs, continuedCells }, content, node.marks);
 }
 
 /**
@@ -210,6 +221,50 @@ function commentAnchors(doc: PMNode): Map<string, string> {
   );
 }
 
+/** Where a cell continuing a vertical merge marks each comment, which no node stands for */
+function hiddenAnchors(doc: PMNode): Map<string | null, string> {
+  const places = new Map<string | null, string>();
+  let cell = 0;
+  doc.descendants((node) => {
+    const continued = toContinuedCells(node.attrs.continuedCells);
+    if (continued.length === 0) return !node.isTextblock;
+    for (const { id, at } of commentsMarkedIn(continued)) {
+      places.set(id, `${places.get(id) ?? ""} ${cell}:${at}`);
+    }
+    cell += 1;
+    return !node.isTextblock;
+  });
+  return places;
+}
+
+/** The ids of these comments and of their replies */
+function commentIds(threads: ReadonlyMap<string, CommentThread>): Set<string> {
+  return new Set(
+    Array.from(threads, ([id, { replies }]) => [id, ...replies.keys()]).flat()
+  );
+}
+
+/**
+ * Whether the comments a hidden cell marks stand as they did, or came or went with their comment.
+ *
+ * Deleting a comment or a reply, and undoing that, are the only edits that reach a marker there.
+ */
+function hiddenAnchorsKept(before: PMNode, after: PMNode): boolean {
+  const was = hiddenAnchors(before);
+  const now = hiddenAnchors(after);
+  if (was.size === 0 && now.size === 0) return true;
+  const stood = commentIds(threadsIn(before));
+  const stands = commentIds(threadsIn(after));
+  return Array.from(new Set([...was.keys(), ...now.keys()])).every(
+    (id) =>
+      was.get(id) === now.get(id) ||
+      (id !== null &&
+        stood.has(id) !== stands.has(id) &&
+        was.has(id) === stood.has(id) &&
+        now.has(id) === stands.has(id))
+  );
+}
+
 /** Whether these two are the same comment written by the same person, whatever either says */
 function sameIdentity(was: CommentBody, now: CommentBody): boolean {
   return was.authorId === now.authorId && was.author === now.author;
@@ -270,6 +325,7 @@ export function commentEditsOwned(
   rules: ProtectionState
 ): boolean {
   if (!commentIdentitiesKept(before, after)) return false;
+  if (!hiddenAnchorsKept(before, after)) return false;
   if (rules.editableComments === "all") return true;
   const now = threadsIn(after);
   const anchoredBefore = commentAnchors(before);

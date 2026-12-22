@@ -11,6 +11,8 @@ import { type Attrs, Fragment, type Node as PMNode } from "prosemirror-model";
 import { spanCount } from "../model/format";
 import { wAttrValue } from "../ooxml/element";
 import { childElement, parseProps, propsChild } from "../ooxml/props";
+import { COMMENT_RANGE_MARKERS } from "../ooxml/rangeMarkers";
+import { annotationTags, readTag } from "../ooxml/tagScan";
 
 export interface ContinuedCell {
   /** The `key` of the row the file wrote this cell in */
@@ -170,6 +172,101 @@ export function withoutClaimedCells(
     )
   );
   return lost ? table.copy(Fragment.fromArray(rows)) : table;
+}
+
+const COMMENT_MARKUP: ReadonlySet<string> = new Set([
+  ...COMMENT_RANGE_MARKERS,
+  "commentReference",
+]);
+
+/**
+ * Where the closing tag of an element ends that holds nothing but the stretch from `from` to `to`,
+ * and null where the stretch does not fill one.
+ */
+function filledUntil(xml: string, from: number, to: number): number | null {
+  if (!xml.startsWith("</", to)) return null;
+  const opened = readTag(xml, xml.lastIndexOf("<", from - 1));
+  const closing = readTag(xml, to);
+  const filled =
+    opened?.kind === "open" &&
+    opened.end === from &&
+    opened.name === closing?.name;
+  return filled ? closing.end : null;
+}
+
+/**
+ * The text without the markup of the comments `taken` names, and each piece taken out with how
+ * long the text before it came to.
+ *
+ * An element left with nothing in it closes itself, which is how it is written once read again.
+ */
+function cutComments(
+  xml: string,
+  taken: (id: string | null) => boolean
+): { text: string; cuts: { id: string | null; at: string }[] } {
+  const cuts: { id: string | null; at: string }[] = [];
+  const pieces: string[] = [];
+  let length = 0;
+  let cut = { from: 0, to: 0 };
+  const keepUntil = (next: number) => {
+    const filled = filledUntil(xml, cut.from, cut.to);
+    if (filled !== null) {
+      pieces.push(pieces.pop()?.slice(0, -1) ?? "", "/>");
+      length += 1;
+    }
+    const piece = xml.slice(filled ?? cut.to, next);
+    pieces.push(piece);
+    length += piece.length;
+  };
+  for (const { id, from, to } of annotationTags(xml, COMMENT_MARKUP)) {
+    if (!taken(id)) continue;
+    if (from === cut.to) {
+      cut = { from: cut.from, to };
+    } else {
+      keepUntil(from);
+      cut = { from, to };
+    }
+    cuts.push({ id, at: `${length}:${xml.slice(from, to)}` });
+  }
+  keepUntil(xml.length);
+  return { text: pieces.join(""), cuts };
+}
+
+/**
+ * Every comment marker and reference in these cells, by comment id, and where in the text it is.
+ *
+ * The place is counted with every comment taken out, so that deleting one of them moves none of
+ * the others.
+ */
+export function commentsMarkedIn(
+  cells: readonly ContinuedCell[]
+): { id: string | null; at: string }[] {
+  return cells.flatMap(({ xml, trailingXml }, index) =>
+    [xml, trailingXml ?? ""].flatMap((held, part) =>
+      cutComments(held, () => true).cuts.map(({ id, at }) => ({
+        id,
+        at: `${index}.${part}:${at}`,
+      }))
+    )
+  );
+}
+
+/**
+ * The cells without the markers and the references of the comments `taken` names, and the very same
+ * list where they hold none.
+ */
+export function withoutCommentMarkup(
+  cells: readonly ContinuedCell[],
+  taken: (id: string | null) => boolean
+): readonly ContinuedCell[] {
+  const next = cells.map((cell) => {
+    const xml = cutComments(cell.xml, taken).text;
+    const trailingXml = cutComments(cell.trailingXml ?? "", taken).text || null;
+    return xml === cell.xml && trailingXml === cell.trailingXml
+      ? cell
+      : { ...cell, xml, trailingXml };
+  });
+  return next.every((cell, index) => cell === cells[index]) ? cells : next;
 }
 
 /**

@@ -10,6 +10,7 @@ import { CellSelection, TableMap } from "prosemirror-tables";
 import { Transform } from "prosemirror-transform";
 import type { EditorView } from "prosemirror-view";
 import { beforeEach, describe, expect, it } from "vitest";
+import { commentedDocx } from "../__testing__/comments";
 import {
   documentXmlOf,
   LETTER_GEOMETRY,
@@ -25,7 +26,12 @@ import {
 } from "../__testing__/editing";
 import { defineClipboardEvent } from "../editor/clipboard/__testing__/clipboardEvent";
 import { normalizePasted } from "../editor/clipboard/normalizers";
-import { addComment } from "../editor/commands/commentCommands";
+import {
+  addComment,
+  addCommentReply,
+  removeComment,
+  removeCommentReply,
+} from "../editor/commands/commentCommands";
 import { redo, undo } from "../editor/commands/historyCommands";
 import { setFootnoteBody } from "../editor/commands/noteCommands";
 import {
@@ -621,6 +627,125 @@ describe("a range marker inside a kept cell", () => {
       expect(documentXmlOf(typed(state, "b2").doc, session)).toContain(first);
     }
   );
+});
+
+describe("a comment reaching into a kept cell", () => {
+  const HIDDEN_END =
+    '<w:commentRangeEnd w:id="3"/><w:r><w:commentReference w:id="3"/></w:r>';
+  const ENTRIES = [{ id: "3", text: "note", author: "Someone" }];
+  const body = (first = withInside(FIRST, HIDDEN_END)) =>
+    withoutIds(
+      BODY.replace(FIRST, first).replace(
+        "<w:p><w:r><w:t>merged</w:t></w:r></w:p>",
+        `<w:p><w:commentRangeStart w:id="3"/><w:r><w:t>merged</w:t></w:r><w:r><w:commentReference w:id="3"/></w:r></w:p>`
+      )
+    );
+  const opened = (markup = body()) => {
+    const bytes = commentedDocx(markup, ENTRIES);
+    const read = importDocx(bytes);
+    return {
+      bytes,
+      session: read.session,
+      state: editorStateForSession(read),
+    };
+  };
+
+  it("does not hold the merge together", () => {
+    const { state, session } = opened();
+    const xml = documentXmlOf(run(state, "merged", splitCell).doc, session);
+    expect(xml).not.toContain("hidden one");
+  });
+
+  it("leaves nothing of itself there once deleted", () => {
+    const { bytes, state, session } = opened();
+    const removed = runCommand(state, removeComment("3"));
+    const xml = documentXmlOf(removed.doc, session);
+    expect(xml).toContain("hidden one");
+    expect(xml).not.toContain("comment");
+    expect(
+      onlyCommentsChangedBy(bytes, exportDocx(removed.doc, session), "me")
+    ).toEqual({ ok: true });
+    expect(documentXmlOf(runCommand(removed, undo).doc, session)).toContain(
+      HIDDEN_END
+    );
+  });
+
+  it("leaves nothing of a deleted reply there either", () => {
+    const { state, session } = opened();
+    const answered = runCommand(
+      state,
+      addCommentReply("3", { text: "answer", author: "Me" })
+    );
+    const parts = unzipSync(exportDocx(answered.doc, session));
+    const replyEnd = '<w:commentRangeEnd w:id="4"/>';
+    parts["word/document.xml"] = strToU8(
+      strFromU8(parts["word/document.xml"]).replace(
+        HIDDEN_END,
+        HIDDEN_END + replyEnd
+      )
+    );
+    const bytes = zipSync(parts);
+    const read = importDocx(bytes);
+    const removed = runCommand(
+      editorStateForSession(read),
+      removeCommentReply("3", "4")
+    );
+    const xml = documentXmlOf(removed.doc, read.session);
+    expect(xml).not.toContain(replyEnd);
+    expect(xml).toContain(HIDDEN_END);
+    expect(
+      onlyCommentsChangedBy(bytes, exportDocx(removed.doc, read.session), "me")
+    ).toEqual({ ok: true });
+  });
+
+  it("leaves a tag that closes itself beside it as it was", () => {
+    const inserted = (inside: string) =>
+      `<w:ins w:id="8" w:author="Someone"><w:ins w:id="9" w:author="Someone"/>${inside}</w:ins>`;
+    const { state, session } = opened(
+      body(withInside(FIRST, inserted('<w:commentRangeEnd w:id="3"/>')))
+    );
+    const removed = runCommand(state, removeComment("3"));
+    expect(documentXmlOf(removed.doc, session)).toContain(inserted(""));
+  });
+
+  it("is compared in a time that follows the length of the cell", () => {
+    const markers = Array.from(
+      { length: 400 },
+      (_, id) => `<w:r><w:commentReference w:id="${id + 10}"/></w:r>`
+    ).join("");
+    const { bytes, state, session } = opened(body(withInside(FIRST, markers)));
+    const submitted = exportDocx(typed(state, "c4", "").doc, session);
+    const started = performance.now();
+    expect(onlyCommentsChangedBy(bytes, submitted, "me")).toEqual({ ok: true });
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it.each([
+    ["was taken out", "<w:r/>"],
+    [
+      "was moved",
+      '<w:r><w:commentReference w:id="3"/></w:r><w:commentRangeEnd w:id="3"/>',
+    ],
+    [
+      "was given text of its own",
+      HIDDEN_END.replace(
+        '<w:commentRangeEnd w:id="3"/>',
+        '<w:commentRangeEnd w:id="3"><w:r><w:t>text</w:t></w:r></w:commentRangeEnd>'
+      ),
+    ],
+    ["was given to another comment", HIDDEN_END.replaceAll('"3"', '"4"')],
+  ])("is not the reader's to change: its marker %s", (_name, markers) => {
+    const { bytes } = opened();
+    const changed = opened(body(withInside(FIRST, markers)));
+    const submitted = exportDocx(
+      typed(changed.state, "c4", "").doc,
+      changed.session
+    );
+    expect(onlyCommentsChangedBy(bytes, submitted, "me")).toEqual({
+      ok: false,
+      reason: "comment-not-owned",
+    });
+  });
 });
 
 describe("a merge copied or moved", () => {
