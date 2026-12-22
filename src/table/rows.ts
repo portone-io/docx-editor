@@ -34,7 +34,7 @@ import {
  * If this position points at the same cell as the row above, it is a position covered
  * by a merged cell reaching down from above
  */
-function isCoveredFromAbove(
+export function isCoveredFromAbove(
   map: TableGridMap,
   row: number,
   index: number

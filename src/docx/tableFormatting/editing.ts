@@ -391,6 +391,18 @@ export interface RowProps {
   format: RowFormat;
 }
 
+/** Writes a row height the content may grow past, even over a height the row held exactly. */
+export function editRowHeightFloor(
+  trPr: string | null,
+  heightPt: number
+): RowProps | null {
+  if (trPr === null) return editRowHeight(null, heightPt);
+  const props = parseProps(trPr);
+  if (!props) return null;
+  const unsized = renderProps(setChild(props, "trHeight", null)) || null;
+  return editRowHeight(unsized, heightPt);
+}
+
 /** Writes a row height in points while retaining unrelated `w:trPr` content. */
 export function editRowHeight(
   trPr: string | null,
@@ -423,4 +435,14 @@ export function editRowHeight(
   const parsed = parsePropsXml(rendered);
   const format = parsed ? readRowFormat(parsed) : null;
   return format ? { trPr: rendered, format } : null;
+}
+
+/**
+ * Takes `w:tblHeader` out of the row's properties, so that no page repeats the row. Null where
+ * nothing is left to write down.
+ */
+export function withoutRepeatedHeader(trPr: string): string | null {
+  const props = parseProps(trPr);
+  if (!props) return trPr;
+  return renderProps(setChild(props, "tblHeader", null)) || null;
 }

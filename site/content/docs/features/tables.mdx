@@ -7,6 +7,10 @@ description: Editing tables, table styles, and how a long table continues.
 
 Insert and remove rows, columns, and tables.
 Merge, split, and resize columns and rows, and format, vertically align, and pad cells.
+Merging whole rows leaves one row, at least as tall as the heights set on them added up.
+That row is repeated on each page as a header only where every row merged into it was a header row.
+A content control around a row that goes, if it is not locked, goes with it.
+Splitting its cell divides it into columns rather than bringing the rows back.
 A new table is as wide as a line of body text in its section.
 A table inside a table cell is preserved rather than edited.
 
@@ -36,7 +40,7 @@ marker sits right after a cell that continues a vertical merge.
 A row wrapped in a content control is read, and the control is kept around that row.
 A row wrapped in custom XML or in a tracked change, and a content control holding more than one row, still make the table a placeholder.
 Other markers between rows or cells are kept, and the table stays editable.
-Deleting a row or column is unavailable when it would remove such a marker.
+Deleting a row or column, or merging whole rows, is unavailable when it would remove such a marker.
 
 [Tables](/docs/editor-api/tables) in the Editor API lists the commands and queries behind these
 controls.
