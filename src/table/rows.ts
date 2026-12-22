@@ -111,6 +111,21 @@ function insertedRowAttrs(
 }
 
 /**
+ * Which row the new one inherits from, counted from where it goes in: the row right above, and the
+ * one it pushes down at the very top or right below the header, whose look a body row does not
+ * share.
+ */
+function referenceOffset(table: PMNode, row: number): -1 | 0 {
+  if (row === 0) return 0;
+  const below = table.maybeChild(row);
+  const underHeader =
+    below !== null &&
+    repeatsHeader(table.child(row - 1).attrs.format) &&
+    !repeatsHeader(below.attrs.format);
+  return underHeader ? 0 : -1;
+}
+
+/**
  * Inserts a new row at grid row `row` and returns that row's position.
  * If `row` equals the table's row count, the row is appended at the bottom.
  *
@@ -131,9 +146,7 @@ function insertRowWithFormat(
   let rowPos = tableStart;
   for (let i = 0; i < row; i++) rowPos += table.child(i).nodeSize;
 
-  // The reference row to inherit formatting from. Usually the row right above, and
-  // only when inserting at the very top, the current first row.
-  const referenceRowOffset = row > 0 ? -1 : 0;
+  const referenceRowOffset = referenceOffset(table, row);
   const referenceRow =
     table.childCount > 0 ? table.child(row + referenceRowOffset) : null;
 

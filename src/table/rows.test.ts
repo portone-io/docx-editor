@@ -534,6 +534,38 @@ describe("a row added beside header rows", () => {
     expect(rowAttrs(addRowBeforeCellWith(doc, "Heading"))).toEqual(expected);
   });
 
+  it("looks like the body row under it, its height and its cells, added from either side", () => {
+    const grey = { tcPr: '<w:tcPr><w:shd w:fill="CCCCCC"/></w:tcPr>' };
+    const white = { tcPr: '<w:tcPr><w:shd w:fill="FFFFFF"/></w:tcPr>' };
+    const tall = {
+      trPr: '<w:trPr><w:trHeight w:val="600"/></w:trPr>',
+      format: { height: { rule: "atLeast", pt: 30 } },
+    };
+    const doc = tableDoc([
+      rowWith(HEADER, cell("Heading", { ...grey, colspan: 2 })),
+      rowWith(tall, cell("Body", white), cell("Price", white)),
+    ]);
+    for (const state of [
+      addRowAfterCellWith(doc, "Heading"),
+      addRowBeforeCellWith(doc, "Body"),
+    ]) {
+      const added = rowsOf(firstTable(state.doc).table)[1];
+      expect(added.attrs).toMatchObject(tall);
+      expect(cellsOf(added).map(({ attrs }) => attrs.tcPr)).toEqual([
+        white.tcPr,
+        white.tcPr,
+      ]);
+      expect(fixTables(state)).toBeUndefined();
+    }
+  });
+
+  it("keeps the shading of the header where there is no body row to look like", () => {
+    const grey = { tcPr: '<w:tcPr><w:shd w:fill="CCCCCC"/></w:tcPr>' };
+    const doc = tableDoc([rowWith(HEADER, cell("Heading", grey))]);
+    const { table } = firstTable(addRowAfterCellWith(doc, "Heading").doc);
+    expect(cellsOf(rowsOf(table)[1])[0].attrs.tcPr).toBe(grey.tcPr);
+  });
+
   it("carries no row properties where the flag was all there was", () => {
     const doc = tableDoc([
       rowWith(
