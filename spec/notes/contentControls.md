@@ -122,6 +122,7 @@ The decision is to read that stretch as the contents wherever the lock lets them
 - A control holding nothing but a run with no characters is not a control holding nothing: the run carries the formatting a form gave the blank. Text written at a caret taking its formatting from that run fills it, and goes into the control, which is the one way a caret the user places at a control's edge writes into it. A control whose lock shuts its contents keeps its blank, which then gives no formatting, and the text lands beside it in the formatting of the nearest other character; a `w:temporary` one goes with the run.
 
 `schema/locks` reads the stretch this way, and `editor/plugins/controlContents` appends what keeps the control, in the same history entry as the edit.
+A composition opening over everything the control holds deletes it first, and that deletion leaves the control standing itself, so one undo takes back the composed text and the deletion together.
 
 Observed 2026-09-27 against ECMA-376 5th edition, Part 1.
 

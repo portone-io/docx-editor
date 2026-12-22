@@ -19,6 +19,7 @@
 
 import { deleteSelection } from "prosemirror-commands";
 import { Plugin } from "prosemirror-state";
+import { keepEmptiedControls } from "./controlContents";
 
 export function compositionSelection(): Plugin {
   return new Plugin({
@@ -26,7 +27,9 @@ export function compositionSelection(): Plugin {
       handleDOMEvents: {
         compositionstart(view) {
           if (view.state.selection.empty) return false;
-          deleteSelection(view.state, (tr) => view.dispatch(tr));
+          deleteSelection(view.state, (tr) =>
+            view.dispatch(keepEmptiedControls(tr))
+          );
           // The composition is still the browser's to open
           return false;
         },

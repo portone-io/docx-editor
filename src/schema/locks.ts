@@ -70,10 +70,11 @@ export const controlLifted = new PluginKey<boolean>("docxEditorControlLifted");
  *
  * Writing over everything a control holds is an edit of its contents rather than its deletion
  * (`controlsWrittenInto`), and that transaction is what keeps the control standing: it lays the
- * control back over what was written, or leaves the control standing as one holding nothing. When
- * the caret then writes into a control it emptied, the node it stood as goes, since the control
- * stands as the new text instead. That removal is the one step here a lock against deletion would
- * refuse, and it removes no control.
+ * control back over what was written, or leaves the control standing as one holding nothing. Only
+ * the deletion made before a composition opens leaves it standing itself. When the caret then
+ * writes into a control it emptied, the node it stood as goes, since the control stands as the new
+ * text instead. That removal is the one step here a lock against deletion would refuse, and it
+ * removes no control.
  *
  * The same transaction takes away a run holding no characters that text written beside it filled
  * (`editor/formatSource`), giving that text the run's formatting and laying the controls the run

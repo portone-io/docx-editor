@@ -193,6 +193,31 @@ test("a hangul word composed over the placeholder lands in the control, syllable
   expect((await docText(page)).split("\n")[0]).toBe("Starts on 한글 at noon.");
 });
 
+test("one undo takes back a hangul word composed over the placeholder", async ({
+  page,
+}) => {
+  const before = await docText(page);
+  const { text } = await controlNamed(page, "START");
+  const edges = await edgesOf(page, START);
+  await drag(
+    page,
+    { x: edges.left, y: edges.y },
+    { x: edges.right, y: edges.y }
+  );
+  await selected(page);
+
+  const cdp = await imeSession(page);
+  await compose(cdp, ["ㅎ", "하", "한"]);
+  await commitComposition(cdp, "한");
+  await settle(page);
+  expect((await controlNamed(page, "START")).text).toBe("한");
+
+  await page.keyboard.press("ControlOrMeta+z");
+  await settle(page);
+  expect((await controlNamed(page, "START")).text).toBe(text);
+  expect(await docText(page)).toBe(before);
+});
+
 test("deleting the placeholder leaves the control standing empty, and typing fills it again", async ({
   page,
 }) => {

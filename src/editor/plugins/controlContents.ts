@@ -342,9 +342,10 @@ function stepControls(
 /** Whether this node carries the wrapper, a control standing as the node itself included */
 function carries(node: PMNode, wrapper: Mark): boolean {
   if (wrapper.type !== docxSchema.marks.sdt) return wrapper.isInSet(node.marks);
-  return isEmptyInlineControl(node)
-    ? sameControl(node, wrapper)
-    : wearsControl(node, wrapper);
+  return (
+    (isEmptyInlineControl(node) && sameControl(node, wrapper)) ||
+    wearsControl(node, wrapper)
+  );
 }
 
 /** Whether a wrapper still stands anywhere in the document */
@@ -381,12 +382,14 @@ function keepControls(
   written: readonly Written[]
 ): readonly Mark[] | null {
   let stored: readonly Mark[] | null = null;
+  const settled = tr.steps.length;
   for (const stretch of written) {
-    const from = tr.mapping.map(stretch.from, 1);
+    const since = tr.mapping.slice(settled);
+    const from = since.map(stretch.from, 1);
     const $from = tr.doc.resolve(from);
     if (!$from.parent.inlineContent) continue;
     // What a paste wrote past the paragraph the control stands in cannot be inside it
-    const to = Math.min(tr.mapping.map(stretch.to, -1), $from.end());
+    const to = Math.min(since.map(stretch.to, -1), $from.end());
     if (to > from) {
       for (const control of stretch.controls) {
         if (!wearsControl(tr.doc.nodeAt(from), control)) {
@@ -410,6 +413,17 @@ function keepControls(
     }
   }
   return stored;
+}
+
+/**
+ * Leaves each control this deletion empties standing in the deletion itself. Appended to it, the
+ * node would make the history lose where the deletion was, and what is written there next would
+ * take an undo of its own.
+ */
+export function keepEmptiedControls(deletion: Transaction): Transaction {
+  const { written } = writtenStretches([deletion], null, null);
+  const stored = keepControls(deletion, written);
+  return stored === null ? deletion : deletion.setStoredMarks(stored);
 }
 
 /**
