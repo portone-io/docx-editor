@@ -1,6 +1,6 @@
 {
   "name": "@portone/docx-editor",
-  "version": "0.6.9",
+  "version": "0.6.10",
   "description": "A simple DOCX editor for React, built directly on OOXML.",
   "license": "Apache-2.0",
   "type": "module",
