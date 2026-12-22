@@ -9,105 +9,17 @@
  */
 
 import type { Node as PMNode } from "prosemirror-model";
-import {
-  spanCount,
-  type TableWidth,
-  toGridCols,
-  toTableWidth,
-  widthNumber,
-} from "../model/format";
-import { elementXml, openTagXml, type XmlAttr } from "../ooxml/element";
+import { spanCount, toGridCols, toTableWidth } from "../model/format";
+import { elementXml, openTagXml } from "../ooxml/element";
 import { DocxExportError } from "../ooxml/errors";
 import { wName } from "../ooxml/names";
-import {
-  innerXml,
-  type Props,
-  parseProps,
-  propsChild,
-  renderProps,
-  setChild,
-} from "../ooxml/props";
-import { ST_MeasurementOrPercent, ST_TwipsMeasure } from "../ooxml/simpleTypes";
+import { propsChild, renderProps, setChild } from "../ooxml/props";
+import { ST_TwipsMeasure } from "../ooxml/simpleTypes";
 import type { ExportRefs } from "./exportRefs";
 import { sdtXml } from "./sdt";
 import { rawAttrsOf } from "./serializeParagraph";
 import type { BlockWriter } from "./serializeSdtBlock";
-
-/** Splits the original formatting fragment up by child. With no fragment, we start from an empty one */
-function propsOf(xml: unknown, tag: string): Props {
-  if (typeof xml !== "string") return { tag, attrs: null, children: [] };
-  const parsed = parseProps(xml);
-  // We stop rather than quietly throwing away formatting we could not make out
-  if (!parsed) {
-    throw new DocxExportError("malformed-xml", `${tag} cannot be rewritten`);
-  }
-  return parsed;
-}
-
-/**
- * An element whose attributes the model decides, keeping whatever stood inside the one it replaces.
- *
- * These elements carry attributes alone in the schema, so what a producer put inside is nothing
- * this package models. It is still content the file arrived with, and a rebuilt block that quietly
- * dropped it would be a block the verifier (`./storyProjection`) cannot see all of.
- */
-function modelled(
-  name: string,
-  attrs: readonly XmlAttr[],
-  replacing: string | undefined
-): string {
-  const inner = replacing === undefined ? "" : innerXml(replacing);
-  return elementXml(wName(name), attrs, inner === "" ? [] : [inner]);
-}
-
-/**
- * The number a width goes out as.
- *
- * A width that carries no number, and one no whole count can record, both go out with the 0 Word
- * writes in its place. Word counts a `dxa` width in whole twips and a `pct` one in whole fiftieths,
- * so a number that arrived with a fraction is rounded rather than written down as it stands.
- */
-function widthText(width: TableWidth): string {
-  const value = widthNumber(width);
-  if (value === null || !Number.isFinite(value)) return "0";
-  return (
-    ST_MeasurementOrPercent.format({
-      kind: "number",
-      value: Math.round(value),
-    }) ?? "0"
-  );
-}
-
-function widthXml(
-  name: string,
-  width: TableWidth,
-  replacing: string | undefined
-): string {
-  return modelled(
-    name,
-    [
-      [wName("w"), widthText(width)],
-      [wName("type"), width.type],
-    ],
-    replacing
-  );
-}
-
-/**
- * Rewrites the child that records the width with the value the model holds.
- *
- * If the model holds no width (that is, a width we failed to read), the original is left untouched.
- * That way a width whose meaning we do not know survives editing unchanged.
- */
-function withWidth(
-  props: Props,
-  name: "tblW" | "tcW",
-  width: TableWidth | null
-): Props {
-  if (!width) return props;
-  const replacing = propsChild(props.children, name)?.xml;
-  return setChild(props, name, widthXml(name, width, replacing));
-}
+import { gridSpanXml, modelled, propsOf, withWidth } from "./tableProps";
 
 function tablePropsXml(table: PMNode): string {
   const props = propsOf(table.attrs.tblPr, "w:tblPr");
@@ -155,14 +67,6 @@ function cellPropsXml(cell: PMNode, role: CellRole): string {
   const colspan = spanCount(cell.attrs.colspan);
   const rowspan = spanCount(cell.attrs.rowspan);
 
-  const gridSpan =
-    colspan > 1
-      ? modelled(
-          "gridSpan",
-          [[wName("val"), `${colspan}`]],
-          propsChild(props.children, "gridSpan")?.xml
-        )
-      : null;
   // A continuing cell is written from the starting cell's properties, so it has nothing of its
   // own to keep, and keeping the starting cell's would copy it down the whole merge
   const vMerge =
@@ -176,7 +80,7 @@ function cellPropsXml(cell: PMNode, role: CellRole): string {
           )
         : null;
 
-  const spanned = setChild(props, "gridSpan", gridSpan);
+  const spanned = setChild(props, "gridSpan", gridSpanXml(props, colspan));
   const merged = setChild(spanned, "vMerge", vMerge);
   const width = toTableWidth(cell.attrs.tcW);
   return renderProps(withWidth(merged, "tcW", width));
