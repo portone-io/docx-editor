@@ -9,7 +9,7 @@ Every element the readers may meet carries one of six tiers.
 | Tier | What it means |
 | --- | --- |
 | `model` | A reader turns it into an editable node. |
-| `marker` | One end of a range: invisible, and its pair and its order must survive every edit. |
+| `marker` | One end of a range: invisible, and never left in the file without its pair. |
 | `ignorable` | A trace the producer regenerates: invisible, and an edit may drop it. |
 | `runContent` | A `CT_R` child kept verbatim inside its run, wearing the run's formatting. |
 | `inline` | A paragraph child kept verbatim beside the runs. |
@@ -45,7 +45,7 @@ Part 1 §17.16.18 defines a complex field as a `w:fldChar` of type `begin`, the 
 
 They are therefore `guarded`, alongside the range markers whose two ends a document falls apart without: `w:bookmarkStart`/`w:bookmarkEnd` (§17.13.6), `w:permStart`/`w:permEnd` (§17.13.7), and the move ranges of §17.13.5. For preserved nodes the guard reads that attribute. Markers carried in a table, row or cell attribute have no node of their own: the guard reads their XML using the same range-marker vocabulary as the policy (`src/ooxml/rangeMarkers.ts`), ignoring producer traces such as `proofErr`. It compares those markers and guarded nodes together in document order.
 
-A container that carries its content whole is not guarded. A `w:ins`, a `w:del`, a `w:fldSimple` or a `w:smartTag` says everything it says inside itself, so removing it removes a self-contained piece of the document and leaves nothing dangling. Those are drawn as chips a reader can select and delete.
+A container that carries its content whole is not guarded. A `w:ins`, a `w:del`, a `w:fldSimple` or a `w:smartTag` says everything it says inside itself, so removing it removes a self-contained piece of the document and leaves nothing dangling. Those are drawn as chips a reader can select and delete. One that holds a single end of a range, the other standing outside it, is the exception and is guarded (`src/docx/importPreserved.ts`).
 
 ## What each level's table was written from
 

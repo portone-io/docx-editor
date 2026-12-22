@@ -3,7 +3,7 @@
  * the formatting of the resulting cells is rewritten.
  */
 
-import type { Node as PMNode } from "prosemirror-model";
+import { Fragment, type Node as PMNode } from "prosemirror-model";
 import type { EditorState, Transaction } from "prosemirror-state";
 import {
   mergeCells as pmMergeCells,
@@ -28,6 +28,7 @@ import {
   WRAPPED_CONTROL_ATTRS,
 } from "../schema/controlAttrs";
 import { guardedCommand } from "../schema/guards";
+import { guardedEntries } from "../schema/preservedFragments";
 import { joinBareRows } from "./bareRows";
 import { inheritCellAttrs, type TableRect } from "./format";
 import { cellWidthForGridCol, gridSpanWidth, tableGridCols } from "./widths";
@@ -177,9 +178,21 @@ function writeMergedFormat(
 }
 
 /**
- * `null` if the grid does not allow the merge. The lock is not asked here: what the guard
- * would turn down is what `canMergeCells` and the command are for, and the transaction is
- * what they ask about.
+ * Whether the merge leaves out a range marker the table held. It moves the text of its cells and
+ * deletes none, so a bookmark may not go with it. One standing whole under a vertical merge is not
+ * counted, and goes with the hidden cells it is in.
+ */
+function losesMarker(tr: Transaction, tableStart: number): boolean {
+  const markersIn = (doc: PMNode) =>
+    guardedEntries(Fragment.from(doc.nodeAt(tableStart - 1)));
+  const left = new Set(markersIn(tr.doc).map(({ signature }) => signature));
+  return markersIn(tr.before).some(({ signature }) => !left.has(signature));
+}
+
+/**
+ * `null` if the grid does not allow the merge, or it would lose a range marker the table holds. The
+ * lock is not asked here: what the guard would turn down is what `canMergeCells` and the
+ * command are for, and the transaction is what they ask about.
  *
  * The size of the merged cell (colspan, rowspan, colwidth) keeps whatever upstream
  * decided, less the rows that go with the merge (`joinBareRows`), and its formatting comes from
@@ -197,7 +210,8 @@ export function buildMergeCellsTransaction(
   const tr = captured[0];
   if (!tr || !source) return null;
 
-  joinBareRows(tr, rect.tableStart, rect.map.width, "merge");
+  if (!joinBareRows(tr, rect.tableStart, rect.map.width, "merge")) return null;
+  if (losesMarker(tr, rect.tableStart)) return null;
   writeMergedFormat(tr, rect, source);
   return tr;
 }

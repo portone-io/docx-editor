@@ -7,6 +7,7 @@ import {
   spanCount,
   toRowFormat,
 } from "../model/format";
+import { markerFragments } from "../schema/preservedFragments";
 import { bodyRowAttrs, type NodeAttrs } from "./format";
 import { rowPositionAt } from "./rowResize";
 
@@ -45,6 +46,15 @@ function bareRows(table: PMNode, width: number): number[] {
     });
   });
   return covered.flatMap((columns, row) => (columns === width ? [row] : []));
+}
+
+/** Whether a range marker stands beside the cells of this row or after the row */
+function carriesMarker(row: PMNode): boolean {
+  return [row, ...row.children].some(({ attrs }) =>
+    [attrs.leadingXml, attrs.trailingXml].some(
+      (xml) => typeof xml === "string" && markerFragments(xml).length > 0
+    )
+  );
 }
 
 function heightOf(row: PMNode): RowHeight | undefined {
@@ -93,20 +103,26 @@ function joinedRowAttrs(
  * Neither the model nor a file opened into it holds a row whose every cell continues a merge
  * (`docx/importTable`), and upstream fills such a row with a new cell, which stands past the edge
  * of the grid. The cells reaching down through the row are one row shorter without it.
+ *
+ * `false` where such a row carried a range marker, a bookmark standing whole among them: the texts
+ * a merge moves up stay, so the bookmark around them may not go with the row.
  */
 export function joinBareRows(
   tr: Transaction,
   tableStart: number,
   width: number,
   edit: BaringEdit
-): void {
+): boolean {
   const tablePos = tableStart - 1;
+  const opened = tr.before.nodeAt(tablePos);
   const edited = tr.doc.nodeAt(tablePos);
-  if (!edited) return;
+  if (!opened || !edited) return false;
 
-  for (const row of bareRows(edited, width).reverse()) {
+  const bare = bareRows(edited, width);
+  if (bare.some((row) => carriesMarker(opened.child(row)))) return false;
+  for (const row of bare.reverse()) {
     const table = tr.doc.nodeAt(tablePos);
-    if (!table) return;
+    if (!table) return false;
     for (const { pos, cell } of cellsReachingInto(table, tablePos, row)) {
       tr.setNodeMarkup(pos, null, {
         ...cell.attrs,
@@ -121,4 +137,5 @@ export function joinBareRows(
       joinedRowAttrs(table.child(row - 1), table.child(row), edit)
     );
   }
+  return true;
 }

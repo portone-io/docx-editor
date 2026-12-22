@@ -82,6 +82,19 @@ describe("editRefusal", () => {
     });
   });
 
+  it("names the lock where a bookmark stands beside the locked text", () => {
+    const pair =
+      '<w:bookmarkStart w:id="5" w:name="b"/><w:bookmarkEnd w:id="5"/>';
+    const locked = inlineControl("NAME", 11, "contentLocked", "Kim");
+    const body = `<w:p>${locked.replace("</w:sdtContent>", `${pair}</w:sdtContent>`)}</w:p>`;
+    const state = editorStateForSession(importDocx(makeDocx(body)));
+
+    expect(editRefusal(state.tr.delete(1, 4), state)).toMatchObject({
+      reason: "lock",
+      controls: [{ tag: "NAME" }],
+    });
+  });
+
   it("names the row control around a cell whose text is deleted", () => {
     const state = opened();
     const at = posOfText(state.doc, "Row");

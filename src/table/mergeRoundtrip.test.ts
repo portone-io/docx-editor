@@ -10,7 +10,7 @@
 import type { EditorState } from "prosemirror-state";
 import { CellSelection, TableMap } from "prosemirror-tables";
 import { describe, expect, it } from "vitest";
-import { makeDocx } from "../__testing__/docx";
+import { documentXmlOf, makeDocx } from "../__testing__/docx";
 import { runCommand } from "../__testing__/editing";
 import { importDocx } from "../docx/importDocx";
 import { undo } from "../editor/commands";
@@ -148,6 +148,57 @@ const rowAttrsAfter = (body: string, from: string, to: string) =>
     runCommand(selectedBetween(openedTable(body), from, to), mergeCells).doc
   ).children.map((row) => row.attrs);
 
+describe("a bookmark reaching out of the cells merged into one", () => {
+  const start = (text: string) =>
+    cellXml(text).replace(
+      "<w:p>",
+      '<w:p><w:bookmarkStart w:id="1" w:name="here"/>'
+    );
+  const end = (text: string) =>
+    cellXml(text).replace("<w:p>", '<w:p><w:bookmarkEnd w:id="1"/>');
+  const first = rowXml(cellXml("00") + cellXml("01"));
+
+  it.each([
+    ["the next cell", ["00", "01"], [cellXml("00") + start("01") + end("02")]],
+    [
+      "the next row",
+      ["00", "11"],
+      [
+        cellXml("00") + cellXml("01"),
+        start("10") + cellXml("11"),
+        end("20") + cellXml("21"),
+      ],
+    ],
+  ])(
+    "stays around the text that moved, where it closes in %s",
+    (_where, [from, to], rows) => {
+      const columns = rows[0].split("<w:tc>").length - 1;
+      const body = tableXml(columns, ...rows.map((row) => rowXml(row)));
+      const { doc, session } = importDocx(makeDocx(body));
+      const opened = editorStateForSession({ doc, session });
+      const merged = runCommand(selectedBetween(opened, from, to), mergeCells);
+      const xml = documentXmlOf(merged.doc, session);
+
+      expect(xml.match(/<w:bookmark(Start|End) /g)).toHaveLength(2);
+      expect(xml.indexOf("bookmarkStart")).toBeLessThan(
+        xml.indexOf("bookmarkEnd")
+      );
+      expect(runCommand(merged, undo).doc.eq(opened.doc)).toBe(true);
+    }
+  );
+
+  it("stays where it closes in the paragraph after the table", () => {
+    const body = tableXml(2, first, rowXml(start("10") + cellXml("11")));
+    const { doc, session } = importDocx(
+      makeDocx(body.replace("<w:p/>", '<w:p><w:bookmarkEnd w:id="1"/></w:p>'))
+    );
+    const opened = editorStateForSession({ doc, session });
+    const merged = runCommand(selectedBetween(opened, "00", "11"), mergeCells);
+
+    expect(documentXmlOf(merged.doc, session)).toContain("bookmarkStart");
+  });
+});
+
 describe("the height of rows merged into one", () => {
   const heightAfter = (...heights: string[]) => {
     const names = ["a", "b", "c"].slice(0, heights.length);
@@ -260,6 +311,62 @@ describe("what keeps rows from being merged into one", () => {
       false
     );
   });
+
+  it.each([
+    [
+      "around its cells",
+      first,
+      rowXml(MARKER + cellXml("10") + cellXml("11") + END),
+    ],
+    [
+      "around one cell",
+      first,
+      rowXml(cellXml("10") + MARKER + cellXml("11") + END),
+    ],
+    ["after it", first, second + MARKER + END],
+  ])("is a bookmark standing whole on such a row, %s", (_where, ...rows) => {
+    const opened = openedTable(tableXml(2, ...rows, third));
+    expect(canMergeCells(selectedBetween(opened, "00", "11"))).toBe(false);
+  });
+
+  const hiding = (marker: string) =>
+    cellXml("", ON).replace("<w:p/>", `<w:p>${marker}</w:p>`);
+
+  it.each([
+    [
+      "from a cell hidden in such a row to the next",
+      ["01", "11"],
+      tableXml(
+        2,
+        rowXml(cellXml("tall", DOWN) + cellXml("01")),
+        rowXml(hiding(MARKER) + cellXml("11")),
+        rowXml(cellXml("20").replace("<w:p>", `<w:p>${END}`) + cellXml("21"))
+      ),
+    ],
+    [
+      "around a cell merged into the one before it",
+      ["00", "02"],
+      tableXml(
+        3,
+        rowXml(cellXml("00") + cellXml("01") + MARKER + cellXml("02") + END)
+      ),
+    ],
+  ])(
+    "is a bookmark that would go while its text stays, %s",
+    (_where, [from, to], body) => {
+      const opened = openedTable(body);
+      expect(canMergeCells(selectedBetween(opened, from, to))).toBe(false);
+      expect(
+        canMergeCells(
+          selectedBetween(
+            openedTable(body.replace(MARKER, "").replace(END, "")),
+            from,
+            to
+          )
+        )
+      ).toBe(true);
+    }
+  );
 
   it("is a lock keeping such a row from being deleted", () => {
     const locked =

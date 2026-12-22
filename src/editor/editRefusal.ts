@@ -42,7 +42,7 @@ import { controlSpans, emptyControlsIn } from "../schema/locks";
  * - `lock`: the edit reaches a content control that the document locked, or a group control.
  * - `controlEdge`: a keystroke would join text across the edge of a content control around blocks.
  * - `preserved`: the edit would take away or reorder content the editor keeps without editing it,
- *   such as a bookmark's ends or the pieces of a field.
+ *   such as the pieces of a field, or a bookmark's end standing between two paragraphs.
  * - `section`: the edit would take a section break away.
  *
  * It is written out rather than read off the guard list, so that a guard added there has to be

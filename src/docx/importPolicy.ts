@@ -50,7 +50,8 @@ export interface PreservationRule {
   readonly text?: string;
   /**
    * Whether the deletion guard answers for this element: a range marker whose pair must survive,
-   * and a field piece whose begin/separate/end order must survive.
+   * and a field piece whose begin/separate/end order must survive. A container holding one end of
+   * a range is guarded whatever its rule says (`./importPreserved`).
    */
   readonly guarded: boolean;
 }

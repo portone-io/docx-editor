@@ -125,7 +125,7 @@ export function createEditorState(
       editorDocument(document),
       // Refuses every edit no guard in `schema/guards` lets through, whoever asked for it. It is
       // not optional: a document that locked a part of itself stays locked in every consumer, and
-      // the preserved bookmark markers stay where the file put them.
+      // a bookmark goes with its text or stays, never by one of its ends.
       lockedContent(),
       documentProtection({ protection, author, editableComments }),
       // Ahead of the keys and the clipboard: the plugin registered first sees a DOM event first,
