@@ -292,3 +292,57 @@ describe("an id only one paragraph of the body arrived holding", () => {
     expect(xml.match(/1EADBEEF/g)).toHaveLength(1);
   });
 });
+
+describe("a file whose content controls already repeat an id", () => {
+  const around = (content: string) =>
+    '<w:sdt><w:sdtPr><w:tag w:val="field"/><w:id w:val="7"/></w:sdtPr>' +
+    `<w:sdtContent>${content}</w:sdtContent></w:sdt>`;
+  const plain = (text: string) =>
+    `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+  const rows = (...content: string[]) =>
+    '<w:tbl><w:tblGrid><w:gridCol w:w="1000"/></w:tblGrid>' +
+    `${content.join("")}</w:tbl>`;
+  const row = (text: string) => `<w:tr>${cell(plain(text))}</w:tr>`;
+  const END = plain("tail");
+
+  const REPEATING: readonly [where: string, body: string][] = [
+    ["around blocks", around(plain("one")) + around(plain("two")) + END],
+    [
+      "around runs",
+      `<w:p>${around("<w:r><w:t>one</w:t></w:r>")}</w:p>` +
+        `<w:p>${around("<w:r><w:t>two</w:t></w:r>")}</w:p>${END}`,
+    ],
+    ["holding nothing", around("") + around("") + END],
+    [
+      "around cells",
+      table(around(cell(plain("one"))), around(cell(plain("two")))) + END,
+    ],
+    ["around rows", rows(around(row("one")), around(row("two"))) + END],
+    [
+      "around a cell and around blocks after it",
+      table(around(cell(plain("one")))) + around(plain("two")) + END,
+    ],
+  ];
+
+  it.each(REPEATING)("goes back out byte for byte: %s", (_, body) => {
+    const bytes = makeDeclaredDocx(body);
+    const { doc, session } = importDocx(bytes);
+
+    expectSameParts(bytes, exportDocx(createEditorState(doc).doc, session));
+  });
+
+  it.each(REPEATING)(
+    "%s: a comment changes nothing but comments",
+    (_, body) => {
+      const bytes = makeDeclaredDocx(body);
+
+      for (const text of ["one", "two", "tail"].filter((t) =>
+        body.includes(t)
+      )) {
+        expect(
+          onlyCommentsChangedBy(bytes, withCommentOn(bytes, text), "me")
+        ).toEqual({ ok: true });
+      }
+    }
+  );
+});

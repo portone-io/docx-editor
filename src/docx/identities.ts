@@ -34,6 +34,7 @@ import {
   type ControlAttrNames,
   controlAttrsOf,
   OWN_CONTROL_ATTRS,
+  WRAPPED_CONTROL_ATTRS,
 } from "../schema/controlAttrs";
 import { wrappersOf } from "../schema/wrappers";
 import { withoutParagraphIds } from "./cloning";
@@ -129,14 +130,17 @@ function sdtMarksOf(node: PMNode): readonly Mark[] {
   return wrappersOf(node, docxSchema.marks.sdt);
 }
 
-/** What tells one control apart from another, wherever in the document it turns up */
+/**
+ * What tells one control apart from another, wherever in the document it turns up. The control
+ * around a cell or a row has no key, and its name must not match that of a control numbered 0.
+ */
 function controlName(
   attrs: Readonly<Record<string, unknown>>,
   names: ControlAttrNames
 ): string {
   const key: unknown = attrs.key;
   const prefix: unknown = attrs[names.prefix];
-  return `${typeof key === "number" ? key : 0} ${typeof prefix === "string" ? prefix : ""}`;
+  return `${typeof key === "number" ? key : ""} ${typeof prefix === "string" ? prefix : ""}`;
 }
 
 /**
@@ -238,6 +242,12 @@ function rewriteParagraph(paragraph: PMNode, written: Set<string>): PMNode {
  */
 export const controlRule: IdentityRule = {
   name: "control",
+  arrivingName(block) {
+    const names = controlAttrsOf(block);
+    return names === WRAPPED_CONTROL_ATTRS
+      ? controlName(block.attrs, names)
+      : null;
+  },
   visit(block, written) {
     if (block.type === docxSchema.nodes.paragraph) {
       return rewriteParagraph(block, written);
