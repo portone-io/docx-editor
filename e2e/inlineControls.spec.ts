@@ -22,7 +22,12 @@ import {
   selection,
   settle,
 } from "./support/harness";
-import { commitComposition, compose, imeSession } from "./support/ime";
+import {
+  clearComposition,
+  commitComposition,
+  compose,
+  imeSession,
+} from "./support/ime";
 
 /** The controls of the fixture, by their tags, in the order they stand */
 const START = 0;
@@ -221,6 +226,33 @@ test("one undo takes back a hangul word composed over the placeholder", async ({
   await settle(page);
   expect((await controlNamed(page, "START")).text).toBe(text);
   expect(await docText(page)).toBe(before);
+});
+
+test("a word composed after erasing the one before it still lands in the control", async ({
+  page,
+}) => {
+  const edges = await edgesOf(page, START);
+  await drag(
+    page,
+    { x: edges.left, y: edges.y },
+    { x: edges.right, y: edges.y }
+  );
+  await selected(page);
+
+  const cdp = await imeSession(page);
+  await compose(cdp, ["ㅎ"]);
+  await clearComposition(cdp);
+  await settle(page);
+  expect((await controlNamed(page, "START")).empty).toBe(true);
+
+  await compose(cdp, ["ㄱ", "글"]);
+  await commitComposition(cdp, "글");
+  await settle(page);
+  expect(await controlNamed(page, "START")).toEqual({
+    tag: "START",
+    text: "글",
+    empty: false,
+  });
 });
 
 test("deleting the placeholder leaves the control standing empty, and typing fills it again", async ({

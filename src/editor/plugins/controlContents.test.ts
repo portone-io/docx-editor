@@ -11,7 +11,7 @@ import type { Mark, Node as PMNode } from "prosemirror-model";
 import { Fragment, Slice } from "prosemirror-model";
 import { type EditorState, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { documentXmlOf, makeDocx } from "../../__testing__/docx";
 import {
   openComposition,
@@ -654,5 +654,110 @@ describe("a composition over a control inside another", () => {
 
     const { doc } = deleted.apply(deleted.tr.replaceSelection(pasted));
     expect(controlTexts(doc)).toEqual(["new", "new"]);
+  });
+});
+
+describe("composing again after a composition erased back to nothing", () => {
+  /** The composition events `view.composing` follows */
+  function composition(view: EditorView, type: string): void {
+    view.dom.dispatchEvent(new CompositionEvent(type, { bubbles: true }));
+  }
+
+  /** Where the browser holds the caret beside a control drawing nothing: in the text before it */
+  function caretBefore(view: EditorView, pointer = false): void {
+    let at = -1;
+    view.state.doc.descendants((node, pos) => {
+      if (node.type.name === "sdtEmptyInline") at = pos;
+    });
+    const tr = view.state.tr.setSelection(
+      TextSelection.create(view.state.doc, at)
+    );
+    view.dispatch(pointer ? tr.setMeta("pointer", true) : tr);
+  }
+
+  function erased(body = BETWEEN("<w:showingPlcHdr/>")): EditorView {
+    const view = overHint(body);
+    const others = emptyControls(view.state.doc).length;
+    compose(view, 1, ["ㅎ"]);
+    composition(view, "compositionstart");
+    const { tr, selection } = view.state;
+    view.dispatch(tr.delete(selection.from - 1, selection.from));
+    expect(view.composing).toBe(true);
+    expect(emptyControls(view.state.doc)).toHaveLength(others + 1);
+    expect(view.state.storedMarks).toBeNull();
+    return view;
+  }
+
+  it("writes into the control", () => {
+    const view = erased();
+    composition(view, "compositionend");
+    caretBefore(view);
+    compose(view, 2, ["ㄱ", "글"]);
+
+    expect(controlTexts(view.state.doc)).toEqual(["글"]);
+    expect(emptyControls(view.state.doc)).toHaveLength(0);
+  });
+
+  it("leaves a caret moved in front of the control later on", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const view = erased();
+      composition(view, "compositionend");
+      vi.advanceTimersByTime(100);
+      caretBefore(view);
+      compose(view, 2, ["글"]);
+
+      expect(controlTexts(view.state.doc)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a caret read anywhere else as the composition ends", () => {
+    const caretAt = (view: EditorView, at: number) => {
+      composition(view, "compositionend");
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, at))
+      );
+      return view.state.selection.from;
+    };
+    // In front of another control holding nothing
+    const two = `<w:p>${control("", { id: 9 })}${run("From ")}${control(run(PLACEHOLDER))}</w:p>`;
+    expect(caretAt(erased(two), 1)).toBe(1);
+
+    const written = overHint(BETWEEN());
+    compose(written, 1, ["한글"]);
+    const inside = written.state.selection.from - 1;
+    expect(caretAt(written, inside)).toBe(inside);
+  });
+
+  it("leaves the caret of the next composition where it is read", () => {
+    const view = erased();
+    composition(view, "compositionend");
+    composition(view, "compositionstart");
+    expect(view.composing).toBe(true);
+    const behind = view.state.selection.from;
+    caretBefore(view);
+
+    expect(view.state.selection.from).toBe(behind - 1);
+  });
+
+  it("writes beside the control once a press puts the caret there", () => {
+    const view = erased();
+    composition(view, "compositionend");
+    caretBefore(view, true);
+    compose(view, 2, ["ㄱ", "글"]);
+
+    expect(controlTexts(view.state.doc)).toEqual([]);
+    expect(emptyControls(view.state.doc)).toHaveLength(1);
+  });
+
+  it("leaves a caret moved in front of a control the keyboard emptied", () => {
+    const view = overHint(BETWEEN());
+    view.dispatch(view.state.tr.deleteSelection());
+    caretBefore(view);
+    compose(view, 1, ["글"]);
+
+    expect(controlTexts(view.state.doc)).toEqual([]);
   });
 });

@@ -551,8 +551,33 @@ function continuingAfter(
   return previous.at === at ? previous : { ...previous, at };
 }
 
+/**
+ * How long after a composition ends a caret read in front of an emptied control is not the user's.
+ * ProseMirror reads the browser's caret 20 ms after the end, or as the next composition opens, in
+ * a transaction nothing tells from another, and no key follows the one ending it this soon.
+ */
+const CARET_READ_MS = 50;
+
+/**
+ * Takes back the move into the text before an emptied control, which draws nothing, that the end of
+ * a composition makes. A press of the pointer there is the user's own.
+ */
+function resumed(
+  tr: Transaction,
+  moves: readonly Transaction[],
+  was: Continuing
+): Continuing {
+  const { selection, doc } = tr;
+  if (!was || !selection.empty || selection.head + 1 !== was.at) return null;
+  if (!isEmptyInlineControl(doc.nodeAt(selection.head))) return null;
+  if (moves.some((move) => move.getMeta("pointer"))) return null;
+  tr.setSelection(TextSelection.create(doc, was.at));
+  return was;
+}
+
 export function controlContents(): Plugin<Continuing> {
   let live: EditorView | null = null;
+  let reading: ReturnType<typeof setTimeout> | undefined;
   return new Plugin<Continuing>({
     key: controlContentsKey,
     state: {
@@ -571,14 +596,28 @@ export function controlContents(): Plugin<Continuing> {
       live = view;
       return {
         destroy() {
+          clearTimeout(reading);
           live = null;
         },
       };
     },
+    props: {
+      handleDOMEvents: {
+        compositionend() {
+          clearTimeout(reading);
+          reading = setTimeout(() => {
+            reading = undefined;
+          }, CARET_READ_MS);
+          return false;
+        },
+      },
+    },
     appendTransaction(transactions, oldState, newState) {
+      const composing = live?.composing === true;
+      const was = controlContentsKey.getState(oldState) ?? null;
       const { written, filled } = writtenStretches(
         transactions,
-        controlContentsKey.getState(oldState) ?? null,
+        was,
         oldState.storedMarks
       );
       const previous = controlContentsKey.getState(newState) ?? null;
@@ -591,10 +630,11 @@ export function controlContents(): Plugin<Continuing> {
       dropFilled(tr, filled);
       const continuing = transactions.some(userEdit)
         ? continuingAfter(tr, written, previous)
-        : previous;
+        : (previous ??
+          (reading && !composing ? resumed(tr, transactions, was) : null));
       // Stored marks are how ProseMirror ends a composition, so none are set under an open one.
       // A plugin settling the edit drops them, so they are given again behind it
-      if (live?.composing !== true) storeContinued(tr, continuing);
+      if (!composing) storeContinued(tr, continuing);
       if (!tr.docChanged && !tr.storedMarksSet && continuing === previous) {
         return null;
       }
