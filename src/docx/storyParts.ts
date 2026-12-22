@@ -517,7 +517,10 @@ function planEntries(
     session,
   };
   const written = writtenStories(changes, part.frozenEntries(session));
-  const settled = withUniqueStoryIdentities(written);
+  const arrived = Array.from(session.stories.values())
+    .filter(({ kind }) => kind === part.kind)
+    .flatMap(({ blocks }) => blocks);
+  const settled = withUniqueStoryIdentities(written, arrived);
   const entries = written.map((entry, at) => ({
     change: entry.change,
     xml: entryXml(part, entry, settled[at] ?? entry.story, refs),

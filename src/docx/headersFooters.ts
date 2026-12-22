@@ -367,7 +367,10 @@ function writtenPart(
   session: SessionStore,
   notes: FidelityCollector
 ): Uint8Array {
-  const written = withUniqueStoryIdentities([{ story: current, frozen: false }])
+  const written = withUniqueStoryIdentities(
+    [{ story: current, frozen: false }],
+    imported.blocks
+  )
     .map((story) =>
       serializeStory(story, imported, imported, {
         ...NO_EXPORT_REFS,

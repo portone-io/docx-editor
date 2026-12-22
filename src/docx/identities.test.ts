@@ -6,10 +6,16 @@ import { docxSchema } from "../schema";
 import { wrappersOf } from "../schema/wrappers";
 import {
   identityProblemsInStories,
+  type StoryToSettle,
   withUniqueIdentities,
   withUniqueStoryIdentities,
 } from "./identities";
 import { copiedControlPrefix } from "./sdt";
+
+/** The pass over blocks of a file that arrived repeating no name */
+const settle = (node: PMNode) => withUniqueIdentities(node, []);
+const settleStories = (entries: readonly StoryToSettle[]) =>
+  withUniqueStoryIdentities(entries, []);
 
 const BOUND_PR =
   '<w:sdtPr><w:id w:val="7"/><w:dataBinding w:xpath="/contract/date"/></w:sdtPr>';
@@ -76,7 +82,7 @@ describe("the source block rule", () => {
       opened({}, text("source", null)),
       opened({}, text("source", null))
     );
-    const next = withUniqueIdentities(original);
+    const next = settle(original);
 
     expect(next.child(0)).toBe(original.child(0));
     expect(next.child(1).attrs.srcId).toBeNull();
@@ -93,9 +99,9 @@ describe("the source block rule", () => {
         name: "w:tbl",
         ...drawn,
       });
-    expect(
-      exportErrorCode(() => withUniqueIdentities(doc(preserved(), preserved())))
-    ).toBe("unsupported-content");
+    expect(exportErrorCode(() => settle(doc(preserved(), preserved())))).toBe(
+      "unsupported-content"
+    );
   });
 
   it("names the block by the text of its key, so a number claims like a session key", () => {
@@ -103,7 +109,7 @@ describe("the source block rule", () => {
       opened({ srcId: 4 }, text("a", null)),
       opened({ srcId: 4 }, text("b", null))
     );
-    const next = withUniqueIdentities(original);
+    const next = settle(original);
 
     expect(next.child(0)).toBe(original.child(0));
     expect(next.child(1).attrs.srcId).toBeNull();
@@ -116,14 +122,14 @@ describe("the paragraph id rule", () => {
       opened({ srcId: null }, text("a", null)),
       opened({ srcId: null }, text("b", null))
     );
-    const next = withUniqueIdentities(original);
+    const next = settle(original);
 
     expect(next.child(0)).toBe(original.child(0));
     expect(next.child(1).attrs.pAttrs).toBeNull();
   });
 
   it("keeps whatever else the opening tag said", () => {
-    const next = withUniqueIdentities(
+    const next = settle(
       doc(
         opened({ srcId: null }),
         opened({ srcId: null, pAttrs: `w:rsidR="00A1" ${IDS}` })
@@ -133,7 +139,7 @@ describe("the paragraph id rule", () => {
   });
 
   it("reads the identifier as the number it spells, so two spellings of one value are one name", () => {
-    const next = withUniqueIdentities(
+    const next = settle(
       doc(
         opened({ srcId: null }),
         opened({ srcId: null, pAttrs: 'w14:paraId="1eadbeef"' })
@@ -149,7 +155,7 @@ describe("the paragraph id rule", () => {
         opened({ srcId: null, pAttrs: `w14:paraId="${value}"` }),
         opened({ srcId: null, pAttrs: `w14:paraId="${value}"` })
       );
-      expect(withUniqueIdentities(original)).toBe(original);
+      expect(settle(original)).toBe(original);
     }
   );
 });
@@ -157,7 +163,7 @@ describe("the paragraph id rule", () => {
 describe("the rules together", () => {
   it("rules apply in order so a released block is also released of its paraId", () => {
     const original = doc(opened({}), opened({}));
-    const next = withUniqueIdentities(original);
+    const next = settle(original);
 
     expect(next.child(0)).toBe(original.child(0));
     expect(next.child(1).attrs).toMatchObject({ srcId: null, pAttrs: null });
@@ -173,7 +179,7 @@ describe("the rules together", () => {
       }),
       table(cell(paragraph(text("-08-04", control(4)))))
     );
-    expect(withUniqueIdentities(original)).toBe(original);
+    expect(settle(original)).toBe(original);
   });
 });
 
@@ -208,7 +214,7 @@ describe("the control rule", () => {
         paragraph(text("2026", control(3))),
         paragraph(text("-08-04", control(3)))
       );
-      const next = withUniqueIdentities(original);
+      const next = settle(original);
       const [first, second] = prefixesOf(next);
 
       expect(first).toBe(PREFIX);
@@ -220,7 +226,7 @@ describe("the control rule", () => {
         paragraph(text("2026", control(3))),
         paragraph(text("-08-04", control(3)))
       );
-      const next = withUniqueIdentities(original);
+      const next = settle(original);
 
       // An unedited block only goes out as its original XML while its node stays untouched
       expect(next.child(0)).toBe(original.child(0));
@@ -228,7 +234,7 @@ describe("the control rule", () => {
     });
 
     it("gives each copy after the first an opening of its own", () => {
-      const next = withUniqueIdentities(
+      const next = settle(
         doc(
           paragraph(text("2026", control(3))),
           paragraph(text("-08", control(3))),
@@ -239,7 +245,7 @@ describe("the control rule", () => {
     });
 
     it("counts a control broken in two inside the one paragraph", () => {
-      const next = withUniqueIdentities(
+      const next = settle(
         doc(
           paragraph(
             text("2026", control(3)),
@@ -255,7 +261,7 @@ describe("the control rule", () => {
     });
 
     it("reaches the paragraphs inside a table as well", () => {
-      const next = withUniqueIdentities(
+      const next = settle(
         doc(
           table(
             cell(paragraph(text("2026", control(3)))),
@@ -275,7 +281,7 @@ describe("the control rule", () => {
       const original = doc(
         paragraph(text("2026", control(3)), text("AD", control(3)))
       );
-      expect(withUniqueIdentities(original)).toBe(original);
+      expect(settle(original)).toBe(original);
     });
   });
 
@@ -292,7 +298,7 @@ describe("the control rule", () => {
           runMark,
         ]);
       const original = doc(paragraph(stack(0, 1)), paragraph(stack(0, 1)));
-      const next = withUniqueIdentities(original);
+      const next = settle(original);
 
       expect(prefixesOf(next.child(0))).toEqual([PREFIX, PREFIX]);
       const copies = prefixesOf(next.child(1));
@@ -305,7 +311,7 @@ describe("the control rule", () => {
       const original = doc(
         paragraph(docxSchema.text("x", [nested(0, 0), nested(1, 1), runMark]))
       );
-      expect(withUniqueIdentities(original)).toBe(original);
+      expect(settle(original)).toBe(original);
     });
   });
 
@@ -319,7 +325,7 @@ describe("the control rule", () => {
       docxSchema.nodes.sdtEmpty.create({ sdtPrefix: PREFIX, key });
 
     it("gives the second of two standing in one document an id of its own", () => {
-      const next = withUniqueIdentities(doc(empty(0), empty(0)));
+      const next = settle(doc(empty(0), empty(0)));
 
       expect(next.child(0).attrs.sdtPrefix).toBe(PREFIX);
       expect(next.child(1).attrs.sdtPrefix).toMatch(COPY);
@@ -327,7 +333,7 @@ describe("the control rule", () => {
 
     it("leaves one standing alone exactly as it came", () => {
       const original = doc(empty(0));
-      expect(withUniqueIdentities(original)).toBe(original);
+      expect(settle(original)).toBe(original);
     });
   });
 
@@ -340,7 +346,7 @@ describe("the control rule", () => {
       docxSchema.nodes.sdtEmptyInline.create({ sdtPrefix: PREFIX, key });
 
     it("gives the second of two standing in one paragraph an id of its own", () => {
-      const next = withUniqueIdentities(doc(paragraph(empty(0), empty(0))));
+      const next = settle(doc(paragraph(empty(0), empty(0))));
       const line = next.child(0);
 
       expect(line.child(0).attrs.sdtPrefix).toBe(PREFIX);
@@ -348,9 +354,7 @@ describe("the control rule", () => {
     });
 
     it("claims its name in the list the mark claims from", () => {
-      const next = withUniqueIdentities(
-        doc(paragraph(text("a", control(0)), empty(0)))
-      );
+      const next = settle(doc(paragraph(text("a", control(0)), empty(0))));
 
       expect(prefixesOf(next)).toEqual([PREFIX]);
       expect(next.child(0).child(1).attrs.sdtPrefix).toMatch(COPY);
@@ -358,7 +362,7 @@ describe("the control rule", () => {
 
     it("leaves one standing alone exactly as it came", () => {
       const original = doc(paragraph(empty(0)));
-      expect(withUniqueIdentities(original)).toBe(original);
+      expect(settle(original)).toBe(original);
     });
   });
 
@@ -367,7 +371,7 @@ describe("the control rule", () => {
       const original = doc(
         paragraph(text("a", control(0)), text("b", control(1)))
       );
-      expect(withUniqueIdentities(original)).toBe(original);
+      expect(settle(original)).toBe(original);
       expect(prefixesOf(original)).toEqual([PREFIX, PREFIX]);
     });
   });
@@ -381,9 +385,7 @@ describe("the stories of one part", () => {
   it("releases a paragraph id that an earlier story of the same part already wrote", () => {
     const first = doc(opened({ srcId: "d1-abc:footnote:1:0" }));
     const second = doc(opened({ srcId: "d1-abc:footnote:2:0" }));
-    const [kept, released] = withUniqueStoryIdentities(
-      rewritable(first, second)
-    );
+    const [kept, released] = settleStories(rewritable(first, second));
 
     expect(kept).toBe(first);
     expect(released.child(0).attrs).toMatchObject({
@@ -397,9 +399,9 @@ describe("the stories of one part", () => {
     const header = doc(opened({ srcId: "d1-abc:header:word/header1.xml:0" }));
     const footer = doc(opened({ srcId: "d1-abc:footer:word/footer1.xml:0" }));
 
-    expect(withUniqueIdentities(body)).toBe(body);
-    expect(withUniqueStoryIdentities(rewritable(header))[0]).toBe(header);
-    expect(withUniqueStoryIdentities(rewritable(footer))[0]).toBe(footer);
+    expect(settle(body)).toBe(body);
+    expect(settleStories(rewritable(header))[0]).toBe(header);
+    expect(settleStories(rewritable(footer))[0]).toBe(footer);
   });
 
   it("refuses a preserved block standing twice in one story", () => {
@@ -413,7 +415,7 @@ describe("the stories of one part", () => {
     const twice = doc(preserved(), preserved());
     const stories = rewritable(doc(paragraph()), twice);
 
-    expect(exportErrorCode(() => withUniqueStoryIdentities(stories))).toBe(
+    expect(exportErrorCode(() => settleStories(stories))).toBe(
       "unsupported-content"
     );
     expect(identityProblemsInStories(stories)).toEqual([
@@ -430,7 +432,7 @@ describe("the stories of one part", () => {
   it("leaves a frozen story every name it holds and releases the one an earlier story claims", () => {
     const edited = doc(opened({ srcId: "d1-abc:footnote:1:0" }));
     const frozen = doc(opened({ srcId: "d1-abc:footnote:1:0" }));
-    const settled = withUniqueStoryIdentities([
+    const settled = settleStories([
       { story: edited, frozen: false },
       { story: frozen, frozen: true },
     ]);
@@ -448,7 +450,7 @@ describe("the stories of one part", () => {
       opened({ srcId: "d1-abc:body:5", pAttrs: 'w14:paraId="00000042"' }),
       table(cell(paragraph(text("-08-04", control(4)))))
     );
-    const settled = withUniqueStoryIdentities(rewritable(first, second));
+    const settled = settleStories(rewritable(first, second));
 
     expect(settled).toHaveLength(2);
     expect(settled[0]).toBe(first);

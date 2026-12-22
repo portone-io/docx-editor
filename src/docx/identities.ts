@@ -7,6 +7,9 @@
  * and the pass walks the blocks once in document order, so the first node to claim a name keeps it
  * and every later claimant gives it up.
  *
+ * A name several blocks of the part held when the file arrived is no conflict an edit made, so it
+ * is left alone wherever it stands. Settling it would rewrite a block nobody edited.
+ *
  * A document nobody broke apart comes back node for node as it was, which is what keeps an
  * unedited block going out as its original XML.
  *
@@ -35,6 +38,7 @@ import {
 import { wrappersOf } from "../schema/wrappers";
 import { withoutParagraphIds } from "./cloning";
 import { copiedControlPrefix, newControlId } from "./sdt";
+import type { ImportedBlock } from "./session";
 
 export interface IdentityRule {
   readonly name: string;
@@ -45,6 +49,8 @@ export interface IdentityRule {
    * not visited here; the walker visits them after this call.
    */
   visit(block: PMNode, written: Set<string>): PMNode | null;
+  /** The name `block` itself holds, for a rule whose names a file may arrive repeating */
+  arrivingName?(block: PMNode): string | null;
 }
 
 /**
@@ -90,6 +96,12 @@ function paragraphIdOf(pAttrs: unknown): number | null {
   return id > 0 && id < 0x80000000 ? id : null;
 }
 
+function paragraphName(block: PMNode): string | null {
+  if (block.type !== docxSchema.nodes.paragraph) return null;
+  const id = paragraphIdOf(block.attrs.pAttrs);
+  return id === null ? null : String(id);
+}
+
 /**
  * A later paragraph carrying an identifier already written goes out without one, and without its
  * `w14:textId` too, which may not stand without a `w14:paraId` beside it. The walker reaches the
@@ -97,11 +109,10 @@ function paragraphIdOf(pAttrs: unknown): number | null {
  */
 export const paragraphIdRule: IdentityRule = {
   name: "paragraphId",
+  arrivingName: paragraphName,
   visit(block, written) {
-    if (block.type !== docxSchema.nodes.paragraph) return block;
-    const id = paragraphIdOf(block.attrs.pAttrs);
-    if (id === null) return block;
-    const name = String(id);
+    const name = paragraphName(block);
+    if (name === null) return block;
     if (!written.has(name)) {
       written.add(name);
       return block;
@@ -272,9 +283,29 @@ function refusalOf(block: PMNode, pos: number): IdentityProblem {
   };
 }
 
-/** One pass over the blocks: the rules, the names each has written so far, and what to do with a block that cannot yield */
+/** The names each rule finds on more than one of the blocks a part arrived holding */
+function repeatedNames(
+  arrived: readonly ImportedBlock[],
+  rules: readonly IdentityRule[]
+): readonly ReadonlySet<string>[] {
+  return rules.map(({ arrivingName }) => {
+    const seen = new Set<string>();
+    const repeated = new Set<string>();
+    if (arrivingName === undefined) return repeated;
+    const read = (block: PMNode): void => {
+      const name = arrivingName(block);
+      if (name !== null) (seen.has(name) ? repeated : seen).add(name);
+      if (!block.inlineContent) block.children.forEach(read);
+    };
+    for (const { node } of arrived) read(node);
+    return repeated;
+  });
+}
+
+/** One pass over the blocks: the rules, the names each leaves alone and has written so far, and what to do with a block that cannot yield */
 interface Walk {
   readonly rules: readonly IdentityRule[];
+  readonly repeated: readonly ReadonlySet<string>[];
   readonly written: readonly Set<string>[];
   readonly refuse: (problem: IdentityProblem) => void;
 }
@@ -286,6 +317,8 @@ interface Walk {
 function visitBlock(block: PMNode, pos: number, walk: Walk): PMNode {
   let current = block;
   for (const [index, rule] of walk.rules.entries()) {
+    const name = rule.arrivingName?.(current) ?? null;
+    if (name !== null && walk.repeated[index].has(name)) continue;
     const next = rule.visit(current, walk.written[index]);
     if (next === null) {
       walk.refuse(refusalOf(block, pos));
@@ -329,13 +362,18 @@ function refuseExport(problem: IdentityProblem): never {
   throw new DocxExportError(problem.code, problem.message);
 }
 
-/** The document with every later claimant of a name released, in document order */
+/**
+ * The document with every later claimant of a name released, in document order. `arrived` is the
+ * blocks the body was opened with.
+ */
 export function withUniqueIdentities(
   doc: PMNode,
+  arrived: readonly ImportedBlock[],
   rules: readonly IdentityRule[] = IDENTITY_RULES
 ): PMNode {
   return settle(doc, {
     rules,
+    repeated: repeatedNames(arrived, rules),
     written: unwritten(rules),
     refuse: refuseExport,
   });
@@ -345,6 +383,8 @@ export function withUniqueIdentities(
  * Every block `withUniqueIdentities` would refuse over, in document order, each where it stands;
  * empty when the pass would go through. The pass is run as the export runs it and its settled
  * document is dropped, so a caller asking ahead of the write reads the same refusal it would throw.
+ * What arrived is not asked for: `sourceBlockRule` alone refuses, and none of its names arrive
+ * repeated.
  */
 export function identityProblems(
   doc: PMNode,
@@ -353,6 +393,7 @@ export function identityProblems(
   const problems: IdentityProblem[] = [];
   settle(doc, {
     rules,
+    repeated: repeatedNames([], rules),
     written: unwritten(rules),
     refuse: (problem) => problems.push(problem),
   });
@@ -380,20 +421,24 @@ const CLAIMS_ONLY = (): void => {};
 
 function settleStories(
   entries: readonly StoryToSettle[],
+  arrived: readonly ImportedBlock[],
   rules: readonly IdentityRule[],
   refuse: (problem: StoryIdentityProblem) => void
 ): readonly PMNode[] {
+  const repeated = repeatedNames(arrived, rules);
   const written = unwritten(rules);
   for (const { story, frozen } of entries) {
     // Nothing is written from this pass over a frozen story; it runs to claim the names, and a
     // block of one that cannot yield is no refusal, because its bytes go back out untouched
-    if (frozen) settle(story, { rules, written, refuse: CLAIMS_ONLY });
+    if (frozen)
+      settle(story, { rules, repeated, written, refuse: CLAIMS_ONLY });
   }
   return entries.map(({ story, frozen }, index) =>
     frozen
       ? story
       : settle(story, {
           rules,
+          repeated,
           written,
           refuse: (problem) => refuse({ ...problem, story: index }),
         })
@@ -402,13 +447,15 @@ function settleStories(
 
 /**
  * The stories one part holds, in the order the part writes them, with every later claimant of a
- * name released. A story holding no such claimant is handed back as the very same node.
+ * name released. A story holding no such claimant is handed back as the very same node. `arrived`
+ * is the blocks of every story the part was opened with.
  */
 export function withUniqueStoryIdentities(
   entries: readonly StoryToSettle[],
+  arrived: readonly ImportedBlock[],
   rules: readonly IdentityRule[] = IDENTITY_RULES
 ): readonly PMNode[] {
-  return settleStories(entries, rules, refuseExport);
+  return settleStories(entries, arrived, rules, refuseExport);
 }
 
 /** Every block `withUniqueStoryIdentities` would refuse over, in the order the part writes them */
@@ -417,6 +464,6 @@ export function identityProblemsInStories(
   rules: readonly IdentityRule[] = IDENTITY_RULES
 ): readonly StoryIdentityProblem[] {
   const problems: StoryIdentityProblem[] = [];
-  settleStories(entries, rules, (problem) => problems.push(problem));
+  settleStories(entries, [], rules, (problem) => problems.push(problem));
   return problems;
 }
