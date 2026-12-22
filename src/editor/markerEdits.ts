@@ -10,7 +10,12 @@
  * the guards put them back with it.
  */
 
-import { Mark, type ResolvedPos, type Slice } from "prosemirror-model";
+import {
+  Fragment,
+  Mark,
+  type ResolvedPos,
+  type Slice,
+} from "prosemirror-model";
 import {
   type Command,
   EditorState,
@@ -18,9 +23,10 @@ import {
   TextSelection,
   type Transaction,
 } from "prosemirror-state";
+import { Transform } from "prosemirror-transform";
 import { rangeHolds } from "../schema/editGuard";
 import { isBlankParagraph, marksAt, marksOver } from "../schema/keptMarkers";
-import type { StepRange } from "../schema/locks";
+import { drawsNothing, replaceShut, type StepRange } from "../schema/locks";
 import { isRangeMarker } from "../schema/preservedFragments";
 import { marksWrittenOver } from "./formatSource";
 import { type Direction, reachBeyond } from "./inlineControlEdits";
@@ -42,6 +48,49 @@ function reachesEdge($pos: ResolvedPos, dir: Direction): boolean {
   if (!$pos.parent.isTextblock) return false;
   const beside = markersBeside($pos, dir);
   return dir < 0 ? beside.from === $pos.start() : beside.to === $pos.end();
+}
+
+/** What stands undrawn in a row beside this spot, up to the first thing a lock shuts */
+function undrawnBeside($pos: ResolvedPos, dir: Direction): Fragment {
+  const { doc, pos } = $pos;
+  let found = Fragment.empty;
+  for (let at = pos; ; ) {
+    const $at = doc.resolve(at);
+    const next = dir < 0 ? $at.nodeBefore : $at.nodeAfter;
+    if (!next || !drawsNothing(next)) return found;
+    const beyond = at + dir * next.nodeSize;
+    if (replaceShut(doc, Math.min(at, beyond), Math.max(at, beyond))) {
+      return found;
+    }
+    const one = Fragment.from(next);
+    found = dir < 0 ? one.append(found) : found.append(one);
+    at = beyond;
+  }
+}
+
+/**
+ * The slice a cut, a copy or a drag of the selection takes, with the markers standing beside the
+ * selection in it: a bookmark moves with its text whether or not the selection reached its ends.
+ * A comment's marks standing between them stay in the document, so they are not taken along.
+ */
+export function sliceWithMarkers(state: EditorState, slice: Slice): Slice {
+  const { selection, doc } = state;
+  if (!(selection instanceof TextSelection) || selection.empty) return slice;
+  const { $from, $to, from, to } = selection;
+  const markers = (beside: Fragment) =>
+    Fragment.from(beside.content.filter(isRangeMarker));
+  const before = undrawnBeside($from, -1);
+  const after = undrawnBeside($to, 1);
+  const ahead = markers(before);
+  const behind = markers(after);
+  if (ahead.size + behind.size === 0 || !slice.eq(selection.content())) {
+    return slice;
+  }
+  const start = from - before.size;
+  const alone = new Transform(doc)
+    .replaceWith(to, to + after.size, behind)
+    .replaceWith(start, from, ahead).doc;
+  return alone.slice(start, start + ahead.size + to - from + behind.size, true);
 }
 
 /** The markers keeping the spot from this edge of its paragraph, where nothing else does */

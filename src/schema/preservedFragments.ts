@@ -152,11 +152,35 @@ export function markerFragments(xml: string): string[] {
  */
 const guardedRanges = new Set([...RANGE_MARKERS, ...PERMISSION_MARKERS]);
 
-/** The range markers standing in a cell that continues a vertical merge, at any depth */
+/** The range markers standing in this XML, at any depth */
 function hiddenMarkers(xml: string): string[] {
   return annotationTags(xml, guardedRanges).map(({ from, to }) =>
     xml.slice(from, to)
   );
+}
+
+/**
+ * The node without the range markers riding along on it, but for those `stays` answers for. The
+ * comment markers are left as they are.
+ */
+export function withoutCarriedMarkers(
+  node: PMNode,
+  stays: (xml: string) => boolean
+): PMNode {
+  const without = (held: unknown) =>
+    typeof held === "string"
+      ? hiddenMarkers(held)
+          .filter((marker) => !stays(marker))
+          .reduce((xml, marker) => xml.replace(marker, ""), held) || null
+      : held;
+  const { leadingXml, trailingXml } = node.attrs;
+  const left = {
+    leadingXml: without(leadingXml),
+    trailingXml: without(trailingXml),
+  };
+  return left.leadingXml === leadingXml && left.trailingXml === trailingXml
+    ? node
+    : node.type.create({ ...node.attrs, ...left }, node.content, node.marks);
 }
 
 const markersByCells = new WeakMap<object, boolean>();
@@ -232,6 +256,8 @@ export interface GuardedEntry {
   to: number;
   /** The node it is, null for XML riding along on a table, a row or a cell */
   node: PMNode | null;
+  /** What it is written as, null for a block that only names its fragment of the file */
+  xml: string | null;
   end: RangeEnd | null;
 }
 
@@ -242,6 +268,7 @@ function carriedEntry(xml: string, at: number): GuardedEntry {
     from: at,
     to: at,
     node: null,
+    xml,
     end: rangeEndOf(xml),
   };
 }
@@ -294,6 +321,7 @@ export function guardedEntries(doc: PMNode | Fragment): GuardedEntry[] {
         from: pos,
         to: pos + node.nodeSize,
         node,
+        xml,
         end: endOf(node, xml),
       });
     }

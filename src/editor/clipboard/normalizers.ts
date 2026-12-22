@@ -22,6 +22,7 @@ import {
   Slice,
 } from "prosemirror-model";
 import type { EditorState } from "prosemirror-state";
+import { CellSelection, isInTable } from "prosemirror-tables";
 import {
   paragraphAttrsOf,
   resolveParagraph,
@@ -47,10 +48,19 @@ import {
 } from "../../ooxml/rangeMarkers";
 import { docxSchema } from "../../schema";
 import { withoutContinuedCells } from "../../schema/continuedCells";
+import { leftOnControls } from "../../schema/keptControls";
+import { shownIn } from "../../schema/keptMarkers";
+import {
+  guardedEntries,
+  isRangeMarker,
+  wholeBookmarks,
+  withoutCarriedMarkers,
+} from "../../schema/preservedFragments";
 import {
   EDITABLE_NOTE_KINDS,
   type NoteKey,
   type NoteKind,
+  storiesOf,
   storyKey,
 } from "../../schema/stories";
 import { listRefOf, numIdsIn } from "../commands/listCommands";
@@ -338,7 +348,8 @@ const ANCHOR_ELEMENTS: ReadonlySet<string> = new Set([
   ...NOTE_OWN_MARKS,
 ]);
 
-const PRESERVED_INLINE: ReadonlySet<string> = new Set([
+const PRESERVED: ReadonlySet<string> = new Set([
+  "rawBlock",
   "rawInline",
   "rawRunContent",
 ]);
@@ -353,6 +364,74 @@ function preservedName(node: PMNode): string | null {
   return typeof element === "string" ? element : null;
 }
 
+/** Whether the node is one that anchors something, modelled or preserved */
+function isAnchor(node: PMNode): boolean {
+  if (ANCHORS[node.type.name]?.(node) === true) return true;
+  const name = PRESERVED.has(node.type.name) ? preservedName(node) : null;
+  return name !== null && ANCHOR_ELEMENTS.has(name);
+}
+
+/**
+ * Whether the tables, rows and cells land as nodes of their own that nothing stands for any more
+ * where they came from. Cells dragged out of a table leave it standing, and pasted into one go into
+ * the rows it has.
+ */
+function carriersLand({ move, state }: NormalizeContext): boolean {
+  return move ? !(state.selection instanceof CellSelection) : !isInTable(state);
+}
+
+/**
+ * The markup of the bookmarks travelling with the text they are on: those the slice holds whole,
+ * which the document no longer does, as after a cut. An empty one at either edge of the slice is on
+ * the text left behind, and a drag that leaves a control standing leaves the bookmark on it
+ * (`schema/keptControls`). A note takes none, not seeing what the rest of the document holds. An
+ * end held on a table, a row or a cell takes the other along where that lands (`carriersLand`).
+ */
+function travellingMarkers(
+  { content, openEnd }: Slice,
+  context: NormalizeContext
+): ReadonlySet<unknown> {
+  const { move, state } = context;
+  const { doc } = state;
+  const shown = shownIn(content);
+  const all = shown(content.size - openEnd);
+  const bookmarks = wholeBookmarks(guardedEntries(content)).filter((it) =>
+    it.start.node === null || it.end.node === null
+      ? carriersLand(context)
+      : shown(it.start.to) < shown(it.end.from) ||
+        (shown(it.start.from) > 0 && shown(it.end.to) < all)
+  );
+  if (bookmarks.length === 0) return new Set();
+  const ranges = new Set(bookmarks.map(({ range }) => range));
+  const left = move
+    ? leftOnControls({
+        tr: state.tr.deleteSelection(),
+        bookmarks: wholeBookmarks(guardedEntries(doc)).filter(({ range }) =>
+          ranges.has(range)
+        ),
+        landing: content,
+      })
+    : new Set();
+  const inNotes = JSON.stringify(storiesOf(doc));
+  const held = guardedEntries(doc).flatMap(({ end }) => end ?? []);
+  return new Set(
+    bookmarks
+      .filter(
+        ({ range, start }) =>
+          (move && !left.has(range)) ||
+          (!move &&
+            doc.type === docxSchema.topNodeType &&
+            !held.some(
+              (it) =>
+                it.range === range ||
+                (it.name !== null && it.name === start.end?.name)
+            ) &&
+            !inNotes.includes(JSON.stringify(start.xml)))
+      )
+      .flatMap(({ start, end }) => [start.xml, end.xml])
+  );
+}
+
 /**
  * Takes the anchors off what is pasted.
  *
@@ -362,19 +441,23 @@ function preservedName(node: PMNode): string | null {
  * Nothing here duplicates what they point at, so the anchor goes and the text it stood in stays,
  * which is what Word does with a note it has no body for.
  *
- * A move drop duplicates nothing: the source goes as the drop lands, so the one anchor there was
- * travels with the text it opened. Taking it off would delete a marker the document has no way to
- * write back, which is a change the preserved guard refuses whole, and the drag would do nothing.
+ * A move drop duplicates nothing: the source goes as the drop lands, so a comment's anchors travel
+ * with the text they opened. An invisible range moved by one end would stretch over all the text
+ * between, so only a bookmark whose whole text moves goes along (`travellingMarkers`). The markers a
+ * table, a row or a cell carries move with it, having no other place to stand.
  */
-export const detachAnchors: SliceNormalizer = (slice, { move }) =>
-  move
-    ? slice
-    : mapSliceNodes(slice, (node) => {
-        if (ANCHORS[node.type.name]?.(node) === true) return null;
-        if (!PRESERVED_INLINE.has(node.type.name)) return node;
-        const name = preservedName(node);
-        return name !== null && ANCHOR_ELEMENTS.has(name) ? null : node;
-      });
+export const detachAnchors: SliceNormalizer = (slice, context) => {
+  const travelling = travellingMarkers(slice, context);
+  const { move } = context;
+  const carriesAll = move && carriersLand(context);
+  return mapSliceNodes(slice, (node) => {
+    if (travelling.has(node.attrs.xml)) return node;
+    if (move ? isRangeMarker(node) : isAnchor(node)) return null;
+    return carriesAll
+      ? node
+      : withoutCarriedMarkers(node, (xml) => travelling.has(xml));
+  });
+};
 
 /**
  * Gives a pasted note reference a note of its own.

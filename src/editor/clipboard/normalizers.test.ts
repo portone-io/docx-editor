@@ -403,8 +403,6 @@ describe("normalizing a pasted slice", () => {
 
     const normalized = normalizePasted(pasted(anchored), state, true);
 
-    // Detaching them would leave markers the document cannot write back, so the guard would
-    // refuse the drag whole rather than move the range
     expect(blocks(normalized)[0]?.childCount).toBe(anchored.childCount);
   });
 

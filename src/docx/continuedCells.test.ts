@@ -67,6 +67,9 @@ const FIRST =
   '<w:p w14:paraId="0A0A0A01"><w:pPr><w:spacing w:after="0"/></w:pPr>' +
   "<w:r><w:t>hidden one</w:t></w:r></w:p></w:tc>";
 
+const OPENS = '<w:bookmarkStart w:id="31" w:name="kept"/>';
+const CLOSES = '<w:bookmarkEnd w:id="31"/>';
+
 const LAST =
   '<w:tc><w:tcPr><w:tcW w:type="dxa" w:w="1000"/><w:vMerge/>' +
   '<w:tcBorders><w:bottom w:val="single" w:sz="24" w:space="0" w:color="FF0000"/></w:tcBorders></w:tcPr>' +
@@ -892,6 +895,28 @@ describe("a merge copied or moved", () => {
     expect(count(xml, LAST)).toBe(1);
     view.destroy();
   });
+
+  it.each([
+    ["a kept cell", BODY.replace(FIRST, withInside(FIRST, OPENS))],
+    ["a row", BODY.replace("<w:tr>", `<w:tr>${OPENS}`)],
+  ])(
+    "carries a bookmark from %s to text in a table dragged whole",
+    (_from, body) => {
+      const { view, session } = openView(
+        paragraph("before") +
+          body.replace("<w:t>b4</w:t></w:r>", `<w:t>b4</w:t></w:r>${CLOSES}`) +
+          paragraph("middle") +
+          paragraph("last")
+      );
+      selectAcrossTable(view);
+      drop(view, view.state.doc.content.size, true);
+      const xml = documentXmlOf(view.state.doc, session);
+      expect(xml.indexOf("last")).toBeLessThan(xml.indexOf("<w:tbl>"));
+      expect(count(xml, OPENS)).toBe(1);
+      expect(count(xml, `<w:t>b4</w:t></w:r>${CLOSES}`)).toBe(1);
+      view.destroy();
+    }
+  );
 
   it("leaves the kept cells with the original when a copy is dragged out", () => {
     const { view, session } = openView(AMONG_TEXT);

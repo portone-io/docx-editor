@@ -160,8 +160,6 @@ describe("drag and drop", () => {
     view.dragging = { slice: view.state.selection.content(), move: true };
     drop(view, "anchored", "anchored");
 
-    // Taking the markers off would leave a document the file cannot be written back from, which
-    // the preserved guard refuses whole, so the drag would silently land nothing at all
     expect(view.state.doc.lastChild?.textContent).toBe("source");
     expect(markerCount(view)).toBe(2);
   });
