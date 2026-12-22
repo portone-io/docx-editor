@@ -8,7 +8,11 @@
  */
 
 import type { Node as PMNode } from "prosemirror-model";
-import { CLONE_POLICIES, newCellParagraphAttrs } from "../docx/cloning";
+import {
+  CLONE_POLICIES,
+  type CloneSide,
+  newCellParagraphAttrs,
+} from "../docx/cloning";
 import { type GridRect, withoutRepeatedHeader } from "../docx/tableFormatting";
 import { toRowFormat } from "../model/format";
 
@@ -47,12 +51,16 @@ export function colwidthOf(cell: PMNode): number[] | null {
   return isNumberArray(value) ? value : null;
 }
 
-/** Copies only the formatting of the reference cell. Values passed in `overrides` win */
+/**
+ * Copies only the formatting of the reference cell. Values passed in `overrides` win. The side is
+ * `before` for the reference cell itself, still standing after a merge or a split
+ */
 export function inheritCellAttrs(
   cell: PMNode,
-  overrides: NodeAttrs = {}
+  overrides: NodeAttrs = {},
+  side: CloneSide = "copy"
 ): NodeAttrs {
-  return { ...CLONE_POLICIES.tableCell.attrs(cell, "copy"), ...overrides };
+  return { ...CLONE_POLICIES.tableCell.attrs(cell, side), ...overrides };
 }
 
 /**

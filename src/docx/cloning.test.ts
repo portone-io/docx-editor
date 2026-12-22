@@ -167,6 +167,35 @@ describe("the attrs a cell or a row made from another one carries", () => {
     expect(clone.colwidth).toBeUndefined();
   });
 
+  it.each([
+    ["tableRow", "trPr", "w:ins"],
+    ["tableRow", "trPr", "w:del"],
+    ["tableRow", "trPr", "w:trPrChange"],
+    ["tableCell", "tcPr", "w:cellIns"],
+    ["tableCell", "tcPr", "w:cellDel"],
+    ["tableCell", "tcPr", "w:cellMerge"],
+    ["tableCell", "tcPr", "w:tcPrChange"],
+  ] as const)(
+    "a new %s leaves out of its %s the %s of the one it is made from",
+    (type, attr, name) => {
+      const holding = (own: string) =>
+        docxSchema.nodes[type].create({
+          [attr]: `<w:${attr}>${own}</w:${attr}>`,
+        });
+      const tracked = `<${name} ${CHANGE}/>`;
+      const kept = '<w:cnfStyle w:val="000000100000"/>';
+      const { attrs } = CLONE_POLICIES[type];
+
+      expect(attrs(holding(tracked), "copy")[attr]).toBeNull();
+      expect(attrs(holding(kept + tracked), "copy")[attr]).toBe(
+        `<w:${attr}>${kept}</w:${attr}>`
+      );
+      // The one the change was made to, still standing after a merge or a split
+      const same = holding(kept + tracked);
+      expect(attrs(same, "before")[attr]).toBe(same.attrs[attr]);
+    }
+  );
+
   it("a row clone leaves the property exceptions behind", () => {
     const body =
       "<w:tbl>" +
