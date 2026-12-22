@@ -4,23 +4,34 @@ import {
   type Node as PMNode,
   type ResolvedPos,
 } from "prosemirror-model";
-import type { EditorState } from "prosemirror-state";
+import type { EditorState, Selection } from "prosemirror-state";
+import { Transform } from "prosemirror-transform";
 import {
   type FormattingContext,
   resolveParagraph,
   resolveRun,
 } from "../docx/formatting";
 import { NOTE_NUMBER_ELEMENTS } from "../docx/notes/newNote";
-import { dressingOf, markRunProps } from "../docx/paragraphMark";
+import {
+  dressingOf,
+  markRunProps,
+  sharedRunProps,
+} from "../docx/paragraphMark";
 import { ownBackground } from "../docx/runProps";
+import { contentsRunProps } from "../docx/sdt";
 import { docxSchema } from "../schema";
+import {
+  controlFactsAt,
+  controlFactsOf,
+  OWN_CONTROL_ATTRS,
+} from "../schema/controlAttrs";
 import { isEmptyRun } from "../schema/emptyRuns";
 import {
   controlsWrittenInto,
   drawsNothing,
   type StepRange,
 } from "../schema/locks";
-import { wrapperMarks } from "../schema/wrappers";
+import { wrapperMarks, wrappersOf } from "../schema/wrappers";
 import { documentFormatting } from "./documentStyles";
 import { paragraphPPr } from "./paragraphEdits";
 import { paragraphPlacementAt } from "./paragraphPlacement";
@@ -32,8 +43,8 @@ export interface FormatSource {
   fills: StepRange | null;
 }
 
-function runOf(node: Pick<PMNode, "marks">): Mark | null {
-  return docxSchema.marks.run.isInSet(node.marks) ?? null;
+export function runOf(node: Pick<PMNode, "marks"> | null): Mark | null {
+  return (node && docxSchema.marks.run.isInSet(node.marks)) ?? null;
 }
 
 export function sameRun(a: Mark | null, b: Mark | null): boolean {
@@ -166,20 +177,92 @@ export function formatSourceAt(doc: PMNode, pos: number): FormatSource | null {
   };
 }
 
-/** The run mark the properties of the paragraph mark come to (`docx/paragraphMark`). null for none */
+/** The run mark these properties, by default the paragraph mark's, come to here. null for none */
 export function paragraphMarkRun(
   $pos: ResolvedPos,
-  formatting: FormattingContext
+  formatting: FormattingContext,
+  rPr = markRunProps(paragraphPPr($pos.parent))
 ): Mark | null {
-  const pPr = paragraphPPr($pos.parent);
-  const rPr = markRunProps(pPr);
   if (rPr === null) return null;
+  const pPr = paragraphPPr($pos.parent);
   const placement = paragraphPlacementAt($pos.doc, $pos.before());
   const paragraph = resolveParagraph(pPr, formatting, placement);
   return docxSchema.marks.run.create({
     rPr,
     format: resolveRun(rPr, paragraph, formatting),
   });
+}
+
+function ruledRun($pos: ResolvedPos, formatting: FormattingContext) {
+  const source = formatSourceAt($pos.doc, $pos.pos);
+  return source ? source.run : paragraphMarkRun($pos, formatting);
+}
+
+/** The inline nodes drawn in this stretch, by default all of the node */
+function drawnIn(node: PMNode, from = 0, to = node.content.size): PMNode[] {
+  const drawn: PMNode[] = [];
+  node.nodesBetween(from, to, (child) => {
+    if (child.isInline && !drawsNothing(child)) drawn.push(child);
+  });
+  return drawn;
+}
+
+interface Placeholder {
+  /** The innermost control showing it: the mark it is, or the depth of the node carrying it */
+  carrier: Mark | number;
+  prefix: string | null;
+  /** The run mark of what takes the placeholder's place, null for none */
+  heir: Mark | null;
+}
+
+/**
+ * The placeholder this stretch starts in and takes all of, null for none. What takes its place wears
+ * what the innermost control gives its contents (§17.5.2.27), else what the rule finds once the
+ * placeholder is gone.
+ */
+export function placeholderIn(
+  doc: PMNode,
+  from: number,
+  to: number,
+  formatting: FormattingContext
+): Placeholder | null {
+  const $from = doc.resolve(from);
+  if (from >= to || !$from.parent.isTextblock) return null;
+  const at = doc.nodeAt(from);
+  const first = at && !drawsNothing(at) ? at : drawnIn(doc, from, to)[0];
+  const carriers: (Mark | number)[] = [
+    ...Array.from({ length: $from.depth }, (_, index) => index + 1),
+    ...(first ? wrappersOf(first, docxSchema.marks.sdt) : []),
+  ];
+  const factsOf = (carrier: Mark | number) =>
+    typeof carrier === "number"
+      ? controlFactsAt($from.node(carrier))
+      : controlFactsOf(OWN_CONTROL_ATTRS, carrier.attrs);
+  const showing = carriers.filter((held) => factsOf(held)?.showingPlaceholder);
+  if (showing.length === 0) return null;
+  const $left = new Transform(doc).delete(from, to).doc.resolve(from);
+  const beside = drawnIn($left.parent);
+  const taken = showing.filter((held) =>
+    typeof held === "number"
+      ? drawnIn($left.node(held)).length === 0
+      : !beside.some((node) => held.isInSet(node.marks))
+  );
+  const carrier = taken.at(-1);
+  if (carrier === undefined) return null;
+  const prefixes = taken.map((held) => factsOf(held)?.prefix ?? null);
+  const given = prefixes.map(contentsRunProps).findLast((rPr) => rPr !== null);
+  const heir = given
+    ? paragraphMarkRun($left, formatting, sharedRunProps(given))
+    : ruledRun($left, formatting);
+  return { carrier, prefix: prefixes.at(-1) ?? null, heir };
+}
+
+export function withRun(
+  marks: readonly Mark[],
+  run: Mark | null
+): readonly Mark[] {
+  const others = docxSchema.marks.run.removeFromSet(marks);
+  return run === null ? others : run.addToSet(others);
 }
 
 /**
@@ -191,12 +274,18 @@ export function ruledMarksAt(
   formatting: FormattingContext
 ): readonly Mark[] | null {
   if ($pos.parent.type !== docxSchema.nodes.paragraph) return null;
-  const source = formatSourceAt($pos.doc, $pos.pos);
-  const run = source ? source.run : paragraphMarkRun($pos, formatting);
+  const run = ruledRun($pos, formatting);
   const own = $pos.marks();
-  if (sameRun(runOf({ marks: own }), run)) return null;
-  const others = docxSchema.marks.run.removeFromSet(own);
-  return run === null ? others : run.addToSet(others);
+  return sameRun(runOf({ marks: own }), run) ? null : withRun(own, run);
+}
+
+/** The marks of plain text put in over a placeholder (`placeholderIn`). null over anything else */
+export function heirMarks(
+  state: EditorState,
+  { $from, from, to }: Selection
+): readonly Mark[] | null {
+  const held = placeholderIn(state.doc, from, to, documentFormatting(state));
+  return held && withRun($from.marks(), held.heir);
 }
 
 /** The marks plain text put in at this position takes, those stored on a caret standing there first */
@@ -204,8 +293,10 @@ export function marksWrittenAt(
   state: EditorState,
   $pos: ResolvedPos
 ): readonly Mark[] {
-  const stored = $pos.pos === state.selection.from ? state.storedMarks : null;
+  const { selection, storedMarks } = state;
+  const given =
+    $pos.pos === selection.from && (storedMarks ?? heirMarks(state, selection));
   return (
-    stored ?? ruledMarksAt($pos, documentFormatting(state)) ?? $pos.marks()
+    (given || ruledMarksAt($pos, documentFormatting(state))) ?? $pos.marks()
   );
 }

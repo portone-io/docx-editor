@@ -53,8 +53,13 @@ the new text into the control, keeping its tag and id; deleting it all leaves th
 file with nothing inside it, and the next text typed there goes back into it.
 A selection that also takes in text outside the control removes the control with it, which a
 control locked against deletion refuses.
-A temporary control is removed by the first edit inside it, and placeholder text is edited like any
-other text.
+A temporary control is removed by the first edit inside it.
+Text that replaces a control's whole placeholder takes the formatting the control sets for its
+contents, or else that of the text around the control, and not the placeholder's gray.
+So does text typed right after deleting the whole placeholder.
+Formatting a whole placeholder also formats the text that later replaces it.
+Otherwise placeholder text is edited like any other text, so text typed into the middle of it looks
+like the placeholder.
 A control holding only a formatted run with no text shows it as a
 [blank](/docs/features/text-and-paragraphs#text-formatting), and text typed into the blank goes into
 the control, unless the control's lock keeps its contents from being edited; then the text goes

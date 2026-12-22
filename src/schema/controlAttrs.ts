@@ -282,3 +282,9 @@ export function controlAttrsOf(
     ? WRAPPED_CONTROL_ATTRS
     : null;
 }
+
+/** What the control this node carries states. null where no control stands there */
+export function controlFactsAt(node: PMNode): ControlFacts | null {
+  const names = controlAttrsOf(node);
+  return names && controlFactsOf(names, node.attrs);
+}

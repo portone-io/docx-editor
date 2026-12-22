@@ -24,7 +24,12 @@ import {
   OWN_CONTROL_ATTRS,
 } from "../../schema/controlAttrs";
 import { displayOnly } from "../../schema/displayDerivation";
-import { controlLifted, controlSpans, historyReplay } from "../../schema/locks";
+import {
+  controlKept,
+  controlLifted,
+  controlSpans,
+  historyReplay,
+} from "../../schema/locks";
 import { changesOnlyComments } from "../../schema/protection";
 
 interface Range {
@@ -240,6 +245,11 @@ export function controlLifecycle(): Plugin {
       const tr = newState.tr.setMeta(controlLifted, true);
       settleDocument(tr, newState.doc, rewritten(changed));
       if (!tr.docChanged) return null;
+      // A step takes stored marks away, and those `controlContents` gave the caret are still to come
+      const kept = transactions.findLast(
+        (made) => made.getMeta(controlKept) === true && made.storedMarksSet
+      );
+      if (kept) tr.setStoredMarks(kept.storedMarks);
       return changesOnlyComments(oldState.doc, newState.doc) ? null : tr;
     },
   });

@@ -29,8 +29,8 @@ export function runPropsOf(marks: readonly Mark[]): string | null {
   return typeof rPr === "string" ? rPr : null;
 }
 
-/** The `w:rPr` with only what a run and a paragraph mark share. null where nothing is left */
-function shared(rPr: string): string | null {
+/** The `w:rPr` with only what text written elsewhere takes from it. null where nothing is left */
+export function sharedRunProps(rPr: string): string | null {
   const props = parseProps(rPr);
   if (props === null) return null;
   const kept = OWN_TO_ITS_HOLDER.filter((name) =>
@@ -43,7 +43,7 @@ function shared(rPr: string): string | null {
 export function markRunProps(pPr: string | null): string | null {
   const props = pPr === null ? null : parseProps(pPr);
   const held = props && propsChild(props.children, "rPr")?.xml;
-  return held ? shared(held) : null;
+  return held ? sharedRunProps(held) : null;
 }
 
 /**
@@ -59,7 +59,7 @@ export function withMarkRunProps(
   if (props === null) return pPr;
   const held = propsChild(props.children, "rPr")?.xml ?? null;
   const kept = mark === "edited" && held !== null ? parseProps(held) : null;
-  const worn = parseProps((rPr && shared(rPr)) ?? "<w:rPr/>");
+  const worn = parseProps((rPr && sharedRunProps(rPr)) ?? "<w:rPr/>");
   if (worn === null) return pPr;
   const written = (kept?.children ?? [])
     .filter(({ name }) => OWN_TO_ITS_HOLDER.includes(name))

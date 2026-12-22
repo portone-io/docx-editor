@@ -22,15 +22,18 @@ import {
   matchesRunEdit,
   type RunEdit,
 } from "../../../docx/runProps";
+import { contentsRunProps, editSdtPrefix } from "../../../docx/sdt";
 import { docxSchema } from "../../../schema";
+import { controlAttrsOf } from "../../../schema/controlAttrs";
 import { editShut, openStretches } from "../../../schema/guards";
 import { documentFormatting } from "../../documentStyles";
-import { marksWrittenAt } from "../../formatSource";
+import { marksWrittenAt, placeholderIn } from "../../formatSource";
 import { paragraphPlacementAt } from "../../paragraphPlacement";
 import {
   activePieces,
   caretPiece,
   emptyLinePieces,
+  piece,
   shownPieces,
   type TextPiece,
   text,
@@ -63,6 +66,61 @@ function editedMark<K extends EditableRunKey>(
   });
 }
 
+/** The look a control gives its contents, as a piece standing at the start of its placeholder */
+interface PlaceholderPiece extends TextPiece {
+  carrier: Mark | number;
+  prefix: string | null;
+  /** Where the selected range the placeholder stands in ends */
+  end: number;
+}
+
+/** The placeholders the selection takes whole, whose controls say how the text in their place looks */
+function placeholderPieces(state: EditorState): PlaceholderPiece[] {
+  const { doc, selection } = state;
+  return textPieces(state).flatMap(({ from, to }) => {
+    const end = selection.ranges.find(
+      ({ $from, $to }) => $from.pos <= from && to <= $to.pos
+    )?.$to.pos;
+    const held =
+      end && placeholderIn(doc, from, end, documentFormatting(state));
+    if (!held) return [];
+    const { carrier, prefix, heir } = held;
+    const look = piece(from, to, heir ? [heir] : [], doc.resolve(from).parent);
+    // What the control records about its own text is no part of the look, and stays
+    const rPr = contentsRunProps(prefix) ?? runPropsOf(heir ? [heir] : []);
+    const mark = docxSchema.marks.run.create({ rPr });
+    return [{ ...look, mark, carrier, prefix, end }];
+  });
+}
+
+/** Writes the format into what the control gives its contents, which what replaces its placeholder wears */
+function formatPlaceholder<K extends EditableRunKey>(
+  tr: Transaction,
+  state: EditorState,
+  target: PlaceholderPiece,
+  edit: RunEdit<K>
+): void {
+  const { carrier, prefix, from, end } = target;
+  const mark = editedMark(state, target, edit);
+  // Left out, it would give way to the look around the control
+  const rPr = mark && (runPropsOf([mark]) ?? "<w:rPr/>");
+  const sdtPrefix = prefix && rPr && editSdtPrefix(prefix, [["rPr", rPr]]);
+  if (!sdtPrefix) return;
+  if (typeof carrier === "number") {
+    const $from = state.doc.resolve(from);
+    const names = controlAttrsOf($from.node(carrier));
+    const at = $from.before(carrier);
+    if (names) tr.setNodeAttribute(at, names.prefix, sdtPrefix);
+    return;
+  }
+  const formatted = carrier.type.create({ ...carrier.attrs, sdtPrefix });
+  state.doc.nodesBetween(from, end, (node, pos) => {
+    if (!carrier.isInSet(node.marks)) return;
+    const to = pos + node.nodeSize;
+    tr.removeMark(pos, to, carrier).addMark(pos, to, formatted);
+  });
+}
+
 /** Edits every piece from its own formatting. null where even one cannot be edited, which abandons them all */
 function editedPieces<K extends EditableRunKey>(
   state: EditorState,
@@ -84,10 +142,10 @@ function editedPieces<K extends EditableRunKey>(
 }
 
 /** The pieces the edit changes. One already in the desired state is left untouched, so its original XML survives */
-function changedBy<K extends EditableRunKey>(
-  pieces: readonly TextPiece[],
+function changedBy<K extends EditableRunKey, P extends TextPiece>(
+  pieces: readonly P[],
   edit: RunEdit<K>
-): TextPiece[] {
+): P[] {
   return pieces.filter((target) => !matchesRunEdit(target.format, edit));
 }
 
@@ -101,9 +159,17 @@ function applyToSelection<K extends EditableRunKey>(
     changedBy([...textPieces(state), ...emptyLinePieces(state)], edit),
     "mark"
   );
-  const tr = pieces.length > 0 ? editedPieces(state, pieces, edit) : null;
-  if (tr) dispatch?.(tr);
-  return tr !== null;
+  const given = openStretches(
+    state,
+    changedBy(placeholderPieces(state), edit),
+    "mark"
+  );
+  if (pieces.length + given.length === 0) return false;
+  const tr = editedPieces(state, pieces, edit);
+  if (!tr) return false;
+  for (const target of given) formatPlaceholder(tr, state, target, edit);
+  dispatch?.(tr);
+  return true;
 }
 
 /**

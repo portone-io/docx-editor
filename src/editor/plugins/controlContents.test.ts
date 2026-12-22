@@ -548,7 +548,7 @@ describe("taking back a composition over everything a control holds", () => {
   it("stands both controls again in the deletion alone where one holds the other", () => {
     const { state } = open(BODIES["a control inside another"] ?? "");
     const { from, to } = placeholder(state.doc);
-    const deletion = keepEmptiedControls(state.tr.delete(from, to));
+    const deletion = keepEmptiedControls(state.tr.delete(from, to), state);
 
     const { state: kept, transactions } = state.applyTransaction(deletion);
     expect(transactions.filter((tr) => tr.docChanged)).toHaveLength(1);
@@ -563,7 +563,7 @@ describe("taking back a composition over everything a control holds", () => {
     const { from, to } = placeholder(state.doc);
     const deletion = () => state.tr.delete(1, 4).delete(from - 3, to - 3);
 
-    const kept = keepEmptiedControls(deletion());
+    const kept = keepEmptiedControls(deletion(), state);
     expect(emptyControls(kept.doc)).toHaveLength(1);
     expect(kept.doc.eq(state.apply(deletion()).doc)).toBe(true);
   });
@@ -572,7 +572,7 @@ describe("taking back a composition over everything a control holds", () => {
 describe("a composition over a control inside another", () => {
   const HINT = "<w:showingPlcHdr/>";
   const TEMPORARY = "<w:temporary/>";
-  const HELD = run(PLACEHOLDER);
+  const HELD = boldRun(PLACEHOLDER);
 
   /** Controls inside one another, each given by its properties, outermost first */
   const nested = (...props: readonly string[]) =>
@@ -696,6 +696,24 @@ describe("composing again after a composition erased back to nothing", () => {
 
     expect(controlTexts(view.state.doc)).toEqual(["글"]);
     expect(emptyControls(view.state.doc)).toHaveLength(0);
+  });
+
+  it("writes in the look the control gives its contents", () => {
+    const view = erased(
+      BETWEEN("<w:rPr><w:b/></w:rPr><w:showingPlcHdr/>").replace(
+        run(PLACEHOLDER),
+        run(PLACEHOLDER).replace("<w:r>", "<w:r><w:rPr><w:i/></w:rPr>")
+      )
+    );
+    composition(view, "compositionend");
+    caretBefore(view);
+    compose(view, 2, ["ㄱ", "글"]);
+
+    const { from } = rangeOfText(view.state.doc, "글");
+    expect(
+      docxSchema.marks.run.isInSet(view.state.doc.nodeAt(from)?.marks ?? [])
+        ?.attrs.rPr
+    ).toBe("<w:rPr><w:b/></w:rPr>");
   });
 
   it("leaves a caret moved in front of the control later on", () => {

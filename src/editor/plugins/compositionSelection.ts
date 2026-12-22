@@ -28,7 +28,7 @@ export function compositionSelection(): Plugin {
         compositionstart(view) {
           if (view.state.selection.empty) return false;
           deleteSelection(view.state, (tr) =>
-            view.dispatch(keepEmptiedControls(tr))
+            view.dispatch(keepEmptiedControls(tr, view.state))
           );
           // The composition is still the browser's to open
           return false;
