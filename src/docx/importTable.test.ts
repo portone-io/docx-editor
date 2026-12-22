@@ -512,18 +512,22 @@ describe("a marker standing between a table's own children", () => {
     );
   });
 
-  it("a marker beside a continued merge cell stands the table down instead", () => {
-    // The cells that only continue a merge are made fresh on export, so there is no node the
-    // marker could be written back from
-    expect(
-      table(
-        "<w:tbl>" +
-          grid(1000) +
-          row(cell('<w:vMerge w:val="restart"/>', "top")) +
-          `<w:tr>${cell("<w:vMerge/>")}${BOOKMARK_END}</w:tr>` +
-          "</w:tbl>"
-      )
-    ).toBeNull();
+  it("a marker beside a continued merge cell is kept with that cell", () => {
+    const node = requireTable(
+      "<w:tbl>" +
+        grid(1000, 1000) +
+        row(cell('<w:vMerge w:val="restart"/>', "top"), cell("", "b1")) +
+        `<w:tr>${cell("<w:vMerge/>")}${BOOKMARK_END}${cell("", "b2")}</w:tr>` +
+        "</w:tbl>"
+    );
+
+    expect(node.child(0).child(0).attrs).toMatchObject({
+      rowspan: 2,
+      trailingXml: null,
+      continuedCells: [
+        { row: node.child(1).attrs.key, column: 0, trailingXml: BOOKMARK_END },
+      ],
+    });
   });
 
   it("a customXml block inside a cell is a hidden or visible raw block by its policy", () => {

@@ -125,14 +125,11 @@ Every entry in the first table is markup the producer wrote. A block nobody edit
 | `w:w` on `w:tblW` and on the four `w:tcMar` sides in `word/document.xml`, and on the four `w:tblCellMar` sides of the table styles in `word/styles.xml` | Google Docs writes these measurements with a decimal point, and `ST_MeasurementOrPercent` has no decimal form |
 | `w:pgMar` with no `w:gutter` | `CT_PageMar` requires the attribute and Google Docs omits it |
 
-An edited block is different. The writer rebuilds it, writing what it models in the schema's own form and leaving out what it has no model for, so a rebuilt block can stop being turned down for something the producer wrote. `REBUILD_DROPS` in the same suite pins, per file and per kind of edited block, exactly which of the violations above a rebuild makes go away, so that a writer that starts normalizing or dropping more of a producer's markup is approved rather than absorbed. Editing a paragraph of `google-docs-export.docx` drops nothing. Editing a cell of its first table drops three:
+An edited block is different. The writer rebuilds it, writing what it models in the schema's own form and leaving out what it has no model for, so a rebuilt block can stop being turned down for something the producer wrote. `REBUILD_DROPS` in the same suite pins, per file and per kind of edited block, exactly which of the violations above a rebuild makes go away, so that a writer that starts normalizing or dropping more of a producer's markup is approved rather than absorbed. Editing a paragraph of `google-docs-export.docx` drops nothing. Editing a cell of its first table drops one:
 
 | What the rebuilt table no longer carries | Why |
 | --- | --- |
 | `w:tblW w:w="9026.0"` | The writer writes the table width it models back as the integer `9026` |
-| `w14:paraId` on the paragraph of each of the two cells continuing a vertical merge | The writer has no model for the content of a continuation cell and writes it as an empty `w:p`, so the paragraph the producer put there is lost on a rebuild, its identifier and its run included. `blockXml` in [`src/docx/exportDocx.ts`](../src/docx/exportDocx.ts) says so, and the untouched round trip is what keeps such a cell as it was |
-
-The same rebuild writes the producer's `w:vMerge w:val="continue"` as the bare `w:vMerge` the schema defaults to, which is not a violation either way and so appears in neither pin. Whether a rebuilt continuation cell should keep the producer's paragraph is a question for the table writer; this lane records that it does not today.
 
 ## Fixture contracts
 

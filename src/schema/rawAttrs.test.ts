@@ -224,6 +224,21 @@ const NODE_FRAGMENTS: RawAttrTable = {
           docxSchema.nodes.tableRow.create(null, [cell({ trailingXml: xml })]),
         ]),
     },
+    continuedCells: {
+      attribute: "data-continued",
+      sound: "<w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc>",
+      adversarial: withSibling(
+        "<w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc>"
+      ),
+      draw: (xml) =>
+        table({}, [
+          docxSchema.nodes.tableRow.create({ key: 0 }, [
+            cell({
+              continuedCells: [{ row: 0, column: 0, xml, trailingXml: null }],
+            }),
+          ]),
+        ]),
+    },
   },
   sdtBlock: {
     sdtPrefix: {
@@ -607,5 +622,46 @@ describe("the extended properties a reply carries", () => {
     const smuggled = withSibling('<w15:commentEx w15:paraId="0B0B0B0B"/>');
 
     expect(attrStrings(roundTrip(reply(smuggled)))).not.toContain(smuggled);
+  });
+});
+
+/** What a merge carries below its first cell names two fragments too, and the merge itself */
+describe("the cells a vertical merge carries", () => {
+  const merged = (vMerge: string, trailingXml: string | null = null) =>
+    table({}, [
+      docxSchema.nodes.tableRow.create({ key: 0 }, [
+        cell({
+          continuedCells: [
+            {
+              row: 0,
+              column: 0,
+              xml: `<w:tc><w:tcPr>${vMerge}</w:tcPr><w:p/></w:tc>`,
+              trailingXml,
+            },
+          ],
+        }),
+      ]),
+    ]);
+  const carried = (block: PMNode) =>
+    attrStrings(roundTrip(block)).filter((held) => held.includes("w:"));
+
+  it("come back with the marker standing after one", () => {
+    const marker = '<w:bookmarkEnd w:id="1"/>';
+
+    expect(carried(merged("<w:vMerge/>", marker))).toContain(marker);
+    expect(carried(merged('<w:vMerge w:val="continue"/>'))).toHaveLength(1);
+  });
+
+  it.each([
+    ["a cell of its own", ""],
+    ["the start of a merge", '<w:vMerge w:val="restart"/>'],
+  ])("are turned down when one is %s", (_name, vMerge) => {
+    expect(carried(merged(vMerge))).toEqual([]);
+  });
+
+  it("are turned down when what stands after one closes its row", () => {
+    const smuggled = "</w:tr><w:tr><w:tc><w:p/></w:tc>";
+
+    expect(carried(merged("<w:vMerge/>", smuggled))).toEqual([]);
   });
 });

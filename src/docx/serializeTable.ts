@@ -2,7 +2,8 @@
  * Rebuilds an edited table back into OOXML.
  *
  * The editor model holds a vertical merge as a single `rowspan` on the starting cell, but docx has to
- * write an empty cell out on every continuing row. Those empty cells are recreated here.
+ * write a cell out on every continuing row. The one the file wrote there goes back out as it came,
+ * and a row the merge has reached since then is given an empty one.
  *
  * A cell's `<w:tcPr>` is taken from the original with only the merge counts and the width swapped in.
  * That way, when a horizontal merge shrinks from two cells to one, the `w:gridSpan` goes away with it.
@@ -15,6 +16,8 @@ import { DocxExportError } from "../ooxml/errors";
 import { wName } from "../ooxml/names";
 import { propsChild, renderProps, setChild } from "../ooxml/props";
 import { ST_TwipsMeasure } from "../ooxml/simpleTypes";
+import { type PlacedCell, placeCells } from "../schema/continuedCells";
+import { continuedCellXml } from "./continuedCells";
 import type { ExportRefs } from "./exportRefs";
 import { sdtXml } from "./sdt";
 import { rawAttrsOf } from "./serializeParagraph";
@@ -60,15 +63,13 @@ function tableGridXml(table: PMNode): string {
   return elementXml(wName("tblGrid"), [], [cols + gridChange]);
 }
 
-type CellRole = "start" | "continue";
-
-function cellPropsXml(cell: PMNode, role: CellRole): string {
+function cellPropsXml(cell: PMNode, role: PlacedCell["role"]): string {
   const props = propsOf(cell.attrs.tcPr, "w:tcPr");
   const colspan = spanCount(cell.attrs.colspan);
   const rowspan = spanCount(cell.attrs.rowspan);
 
-  // A continuing cell is written from the starting cell's properties, so it has nothing of its
-  // own to keep, and keeping the starting cell's would copy it down the whole merge
+  // A continuing cell made here is written from the starting cell's properties, so it has nothing
+  // of its own to keep, and keeping the starting cell's would copy it down the whole merge
   const vMerge =
     role === "continue"
       ? elementXml(wName("vMerge"), [])
@@ -106,85 +107,56 @@ function wrapInSdt(xml: string, node: PMNode): string {
   return typeof prefix === "string" ? sdtXml(prefix, xml) : xml;
 }
 
-function cellXml(
+/**
+ * A cell the model holds, inside whatever wrapped it, with the markers that stood after it.
+ *
+ * Both belong to the cell alone, so the cells made for the rows its merge continues into carry
+ * neither.
+ */
+function startCellXml(
   cell: PMNode,
-  role: CellRole,
   refs: ExportRefs,
   writeBlock: BlockWriter
 ): string {
-  // A continuing cell only holds the spot, so it carries a single empty paragraph
-  const body =
-    role === "continue"
-      ? elementXml(wName("p"), [])
-      : cell.children.map((block) => writeBlock(block, refs)).join("");
   const xml =
     openTagXml(wName("tc"), rawAttrsOf(cell.attrs.tcAttrs)) +
-    cellPropsXml(cell, role) +
-    body +
+    cellPropsXml(cell, "start") +
+    cell.children.map((block) => writeBlock(block, refs)).join("") +
     "</w:tc>";
-  // The markers this cell carries stood after the cell itself, outside whatever wrapped it, and
-  // only where the cell itself stands: a continuing cell is a fresh one and carries none. The
-  // wrapper is the cell's own for the same reason, so the cells rebuilt on the continuing rows of
-  // a vertical merge carry neither
-  return role === "start"
-    ? wrapInSdt(xml, cell) + markerXml(cell, "trailingXml")
-    : xml;
+  return wrapInSdt(xml, cell) + markerXml(cell, "trailingXml");
 }
 
-interface Placed {
-  cell: PMNode;
-  role: CellRole;
+/** A continuing cell for a row the file wrote none in, which only holds the spot */
+function madeContinuedCellXml(cell: PMNode): string {
+  return (
+    openTagXml(wName("tc"), rawAttrsOf(cell.attrs.tcAttrs)) +
+    cellPropsXml(cell, "continue") +
+    elementXml(wName("p"), []) +
+    "</w:tc>"
+  );
 }
 
-/** A merged cell that continues into the rows below */
-interface Covering {
-  column: number;
-  colspan: number;
-  cell: PMNode;
-  rowsLeft: number;
-}
-
-/**
- * Fills in the cells to be placed on one row, starting from the left.
- * Where a merged cell has come down from above, a continuing cell goes into that spot.
- */
-function placeRow(row: PMNode, covering: Covering[]): Placed[] {
-  const placed: Placed[] = [];
-  let column = 0;
-  let next = 0;
-
-  for (;;) {
-    const cover = covering.find(
-      (entry) => entry.column === column && entry.rowsLeft > 0
-    );
-    if (cover) {
-      placed.push({ cell: cover.cell, role: "continue" });
-      cover.rowsLeft -= 1;
-      column += cover.colspan;
-      continue;
-    }
-    if (next >= row.childCount) break;
-    const cell = row.child(next);
-    next += 1;
-    const colspan = spanCount(cell.attrs.colspan);
-    const rowspan = spanCount(cell.attrs.rowspan);
-    placed.push({ cell, role: "start" });
-    if (rowspan > 1) {
-      covering.push({ column, colspan, cell, rowsLeft: rowspan - 1 });
-    }
-    column += colspan;
+function placedCellXml(
+  placed: PlacedCell,
+  refs: ExportRefs,
+  writeBlock: BlockWriter
+): string {
+  if (placed.role === "start") {
+    return startCellXml(placed.cell, refs, writeBlock);
   }
-  return placed;
+  return placed.continued === null
+    ? madeContinuedCellXml(placed.cell)
+    : continuedCellXml(placed.continued, spanCount(placed.cell.attrs.colspan));
 }
 
 function rowXml(
   row: PMNode,
-  covering: Covering[],
+  placed: readonly PlacedCell[],
   refs: ExportRefs,
   writeBlock: BlockWriter
 ): string {
-  const cells = placeRow(row, covering)
-    .map((placed) => cellXml(placed.cell, placed.role, refs, writeBlock))
+  const cells = placed
+    .map((cell) => placedCellXml(cell, refs, writeBlock))
     .join("");
   const tblPrEx: unknown = row.attrs.tblPrEx;
   const trPr: unknown = row.attrs.trPr;
@@ -212,12 +184,12 @@ export function serializeTable(
   refs: ExportRefs,
   writeBlock: BlockWriter
 ): string {
-  const covering: Covering[] = [];
+  const { rows: placed, overlong } = placeCells(table);
   const rows = table.children
-    .map((row) => rowXml(row, covering, refs, writeBlock))
+    .map((row, index) => rowXml(row, placed[index], refs, writeBlock))
     .join("");
   // A merge left over unconsumed means the grid is out of alignment, so we do not let it pass quietly
-  if (covering.some((entry) => entry.rowsLeft > 0)) {
+  if (overlong) {
     throw new DocxExportError(
       "invalid-table",
       "a vertical merge in the table reaches past the last row"

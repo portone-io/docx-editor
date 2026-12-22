@@ -36,7 +36,7 @@ export function serializeBlock(
  *
  * Unchanged is judged by `sameSource` rather than by `Node.eq`, because opening a file works the
  * display attrs out again (`schema/attrRoles`) and a block rebuilt over that would lose the markup
- * the writer does not model, the properties of a cell continuing a vertical merge among it.
+ * the writer does not model.
  *
  * `onlyBlock` says the block stands alone in its story. An original of empty XML belongs to the
  * editable placeholder a story with no block of its own opens with; once another block joins it,

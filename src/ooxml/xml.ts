@@ -269,25 +269,44 @@ export function attrString(el: Element): string | null {
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 const CDATA_SECTION_NODE = 4;
+const PROCESSING_INSTRUCTION_NODE = 7;
 const COMMENT_NODE = 8;
+
+/** What to do with a processing instruction met on the way */
+type Instructions = "refuse" | "keep";
 
 /** Whether this node is an element */
 export function isElement(node: Node): node is Element {
   return node.nodeType === ELEMENT_NODE;
 }
 
-function serializeChildNode(node: Node): string {
-  if (isElement(node)) return serializeXml(node);
+function serializeChildNode(node: Node, instructions: Instructions): string {
+  if (isElement(node)) return serializeNode(node, instructions);
   if (node.nodeType === TEXT_NODE || node.nodeType === CDATA_SECTION_NODE) {
     return escapeXml(node.nodeValue ?? "");
   }
   if (node.nodeType === COMMENT_NODE) {
     return `<!--${node.nodeValue ?? ""}-->`;
   }
+  if (
+    node.nodeType === PROCESSING_INSTRUCTION_NODE &&
+    instructions === "keep"
+  ) {
+    return `<?${node.nodeName} ${node.nodeValue ?? ""}?>`;
+  }
   throw new DocxImportError(
     "unsupported-content",
     "the document holds an XML node we cannot write back out"
   );
+}
+
+function serializeNode(el: Element, instructions: Instructions): string {
+  const attrs = attrString(el);
+  const open = attrs ? `<${el.nodeName} ${attrs}` : `<${el.nodeName}`;
+  const inner = Array.from(el.childNodes)
+    .map((child) => serializeChildNode(child, instructions))
+    .join("");
+  return inner ? `${open}>${inner}</${el.nodeName}>` : `${open}/>`;
 }
 
 /**
@@ -298,8 +317,10 @@ function serializeChildNode(node: Node): string {
  * to keep markup that was not in the original from creeping in.
  */
 export function serializeXml(el: Element): string {
-  const attrs = attrString(el);
-  const open = attrs ? `<${el.nodeName} ${attrs}` : `<${el.nodeName}`;
-  const inner = Array.from(el.childNodes).map(serializeChildNode).join("");
-  return inner ? `${open}>${inner}</${el.nodeName}>` : `${open}/>`;
+  return serializeNode(el, "refuse");
+}
+
+/** The same for an element the editor carries without drawing, its processing instructions kept */
+export function serializeCarriedXml(el: Element): string {
+  return serializeNode(el, "keep");
 }

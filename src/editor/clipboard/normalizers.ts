@@ -46,6 +46,7 @@ import {
   RANGE_MARKERS,
 } from "../../ooxml/rangeMarkers";
 import { docxSchema } from "../../schema";
+import { withoutContinuedCells } from "../../schema/continuedCells";
 import {
   EDITABLE_NOTE_KINDS,
   type NoteKey,
@@ -195,6 +196,64 @@ export const dropSourceIdentity: SliceNormalizer = (slice, { move }) =>
           ? node
           : withAttrs(node, { ...node.attrs, srcId: null });
       });
+
+function copiedMerges(node: PMNode): PMNode {
+  if (node.isLeaf || node.inlineContent) return node;
+  return node.type.create(
+    withoutContinuedCells(node),
+    Fragment.fromArray(node.children.map(copiedMerges)),
+    node.marks
+  );
+}
+
+/**
+ * What a move carries, with the merges of every table it takes only part of started over.
+ *
+ * The two depths say how far the content is open at either end, which is what tells a table cut
+ * into from one standing whole beside the cut.
+ */
+function movedMerges(
+  content: Fragment,
+  openStart: number,
+  openEnd: number
+): Fragment {
+  const last = content.childCount - 1;
+  const moved: PMNode[] = [];
+  content.forEach((node, _offset, index) => {
+    const start = index === 0 ? openStart : 0;
+    const end = index === last ? openEnd : 0;
+    const cut = start > 0 || end > 0;
+    const role: unknown = node.type.spec.tableRole;
+    if (role === "row" || role === "cell") {
+      moved.push(copiedMerges(node));
+    } else if (cut && !node.inlineContent) {
+      const inner = movedMerges(
+        node.content,
+        Math.max(start - 1, 0),
+        Math.max(end - 1, 0)
+      );
+      moved.push(node.copy(inner));
+    } else {
+      moved.push(node);
+    }
+  });
+  return Fragment.fromArray(moved);
+}
+
+/**
+ * Leaves the cells a vertical merge continues in with the table they were read from.
+ *
+ * A table moved whole takes them along, wherever it stands in what is moved. Rows or cells dragged
+ * out of a table leave it standing with its own cells emptied, so what lands is a copy of them
+ * whatever the gesture was.
+ */
+export const dropContinuedCells: SliceNormalizer = (slice, { move }) => {
+  const { content, openStart, openEnd } = slice;
+  const kept = move
+    ? movedMerges(content, openStart, openEnd)
+    : Fragment.fromArray(content.content.map(copiedMerges));
+  return new Slice(kept, openStart, openEnd);
+};
 
 /**
  * Gives a pasted list a number this document defines.
@@ -392,6 +451,7 @@ export const rederiveDisplay: SliceNormalizer = (slice, { state }) => {
 
 export const DEFAULT_NORMALIZERS: readonly SliceNormalizer[] = [
   dropSourceIdentity,
+  dropContinuedCells,
   detachAnchors,
   duplicateNotes,
   rekeyNumbering,

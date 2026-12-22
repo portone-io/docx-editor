@@ -181,10 +181,21 @@ describe("putting a vertical merge back", () => {
       "</w:tbl>"
   );
 
-  it("rebuilds the empty cells on the continuing rows", () => {
+  it("writes the cells of the continuing rows as the file wrote them", () => {
     const xml = serializeTable(merged);
     expect(xml.match(/<w:vMerge\/>/g)).toHaveLength(2);
     expect(xml).toContain('<w:vMerge w:val="restart"/>');
+    expect(xml).toContain(
+      '<w:tc><w:tcPr><w:tcW w:type="dxa" w:w="1000"/><w:vMerge/></w:tcPr>' +
+        "<w:p><w:r><w:t/></w:r></w:p></w:tc>"
+    );
+  });
+
+  it("makes an empty cell for a continuing row the file wrote none in", () => {
+    const xml = serializeTable(
+      editCells(merged, hasText("PartyB"), { continuedCells: null })
+    );
+    expect(xml.match(/<w:vMerge\/>/g)).toHaveLength(2);
     expect(xml).toContain(
       '<w:tc><w:tcPr><w:tcW w:w="1000" w:type="dxa"/><w:vMerge/></w:tcPr><w:p/></w:tc>'
     );

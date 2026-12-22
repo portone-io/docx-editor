@@ -181,6 +181,9 @@ export function buildMergeCellsTransaction(
  * Upstream builds the new cells out of the original cell's attrs, so the content control the
  * original sat inside would be copied onto each of them, its lock along with it. Only the cell
  * still standing in the original's own spot keeps either.
+ *
+ * What the file wrote for the rows the merge continued in goes with the merge: the cells that come
+ * out of it look like the one that was on the page, and no text the page never showed appears.
  */
 function writeSplitFormats(
   tr: Transaction,
@@ -218,6 +221,7 @@ function writeSplitFormats(
           },
           isOriginalSpot ? "before" : "copy"
         ),
+        continuedCells: null,
       });
     }
   }
