@@ -47,7 +47,7 @@ export function sameRun(a: Mark | null, b: Mark | null): boolean {
  * nothing else away with it. Only a control can be laid over the text again, where it is open; any
  * other wrapper keeps its run.
  */
-function fillable(doc: PMNode, pos: number, node: PMNode): boolean {
+export function fillable(doc: PMNode, pos: number, node: PMNode): boolean {
   if (!isEmptyRun(node)) return false;
   const open = controlsWrittenInto(doc, pos, pos + node.nodeSize).map(
     (span) => span.mark
@@ -167,7 +167,7 @@ export function formatSourceAt(doc: PMNode, pos: number): FormatSource | null {
 }
 
 /** The run mark the properties of the paragraph mark come to (`docx/paragraphMark`). null for none */
-function paragraphMarkRun(
+export function paragraphMarkRun(
   $pos: ResolvedPos,
   formatting: FormattingContext
 ): Mark | null {

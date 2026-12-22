@@ -18,8 +18,11 @@ Everything on this page comes from `@portone/docx-editor/commands`.
 
 `canFormatText` enables the whole group.
 It returns `false` when a lock covers the whole selection, when the caret stands where nothing can
-be typed, or when the selection holds no character to format.
-A selection covering the boundary between two paragraphs and nothing else holds no character.
+be typed, or when the selection holds no character and no empty paragraph to format.
+A paragraph that shows no text takes the formatting itself, with the caret in it or a selection
+reaching it, which is a change to the document that undo takes back.
+A query reads such a paragraph only where the selection holds no text.
+A selection covering only the boundary between two paragraphs with text holds neither.
 A selection that only overlaps a lock can still be formatted.
 
 ## Fonts

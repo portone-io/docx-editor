@@ -16,6 +16,7 @@ import {
   resolveParagraph,
   resolveRun,
 } from "../../../docx/formatting";
+import { runPropsOf, withMarkRunProps } from "../../../docx/paragraphMark";
 import {
   editRunProps,
   matchesRunEdit,
@@ -24,10 +25,13 @@ import {
 import { docxSchema } from "../../../schema";
 import { editShut, openStretches } from "../../../schema/guards";
 import { documentFormatting } from "../../documentStyles";
+import { marksWrittenAt } from "../../formatSource";
 import { paragraphPlacementAt } from "../../paragraphPlacement";
 import {
   activePieces,
   caretPiece,
+  emptyLinePieces,
+  shownPieces,
   type TextPiece,
   text,
   textPieces,
@@ -59,25 +63,32 @@ function editedMark<K extends EditableRunKey>(
   });
 }
 
-interface MarkChange {
-  from: number;
-  to: number;
-  mark: Mark;
-}
-
-/** Builds the new mark for every piece up front. If even one cannot be edited, the whole thing is abandoned */
-function planChanges<K extends EditableRunKey>(
+/** Edits every piece from its own formatting. null where even one cannot be edited, which abandons them all */
+function editedPieces<K extends EditableRunKey>(
   state: EditorState,
-  pieces: TextPiece[],
+  pieces: readonly TextPiece[],
   edit: RunEdit<K>
-): MarkChange[] | null {
-  const changes: MarkChange[] = [];
+): Transaction | null {
+  const { tr } = state;
   for (const target of pieces) {
     const mark = editedMark(state, target, edit);
     if (!mark) return null;
-    changes.push({ from: target.from, to: target.to, mark });
+    if (target.markedAt === null) {
+      tr.addMark(target.from, target.to, mark);
+      continue;
+    }
+    const pPr = withMarkRunProps(target.pPr, runPropsOf([mark]), "edited");
+    tr.setNodeAttribute(target.markedAt, "pPr", pPr);
   }
-  return changes;
+  return tr;
+}
+
+/** The pieces the edit changes. One already in the desired state is left untouched, so its original XML survives */
+function changedBy<K extends EditableRunKey>(
+  pieces: readonly TextPiece[],
+  edit: RunEdit<K>
+): TextPiece[] {
+  return pieces.filter((target) => !matchesRunEdit(target.format, edit));
 }
 
 function applyToSelection<K extends EditableRunKey>(
@@ -87,42 +98,32 @@ function applyToSelection<K extends EditableRunKey>(
 ): boolean {
   const pieces = openStretches(
     state,
-    // Text already in the desired state is left untouched, so its original XML survives
-    textPieces(state).filter((target) => !matchesRunEdit(target.format, edit)),
+    changedBy([...textPieces(state), ...emptyLinePieces(state)], edit),
     "mark"
   );
-  const changes = pieces.length > 0 ? planChanges(state, pieces, edit) : null;
-  if (!changes) return false;
-  if (dispatch) {
-    const tr = state.tr;
-    for (const change of changes) {
-      tr.addMark(change.from, change.to, change.mark);
-    }
-    dispatch(tr);
-  }
-  return true;
+  const tr = pieces.length > 0 ? editedPieces(state, pieces, edit) : null;
+  if (tr) dispatch?.(tr);
+  return tr !== null;
 }
 
 /**
- * With a collapsed caret, the formatting is only staged for the text typed next, so what settles it
- * is whether that text could go in at all.
+ * With a collapsed caret, the formatting is staged for the text typed next, so what settles it is
+ * whether that text could go in at all. A line that shows no text takes it on as well, as in Word, so
+ * that it is still there after the caret left.
  */
 function applyToCaret<K extends EditableRunKey>(
   state: EditorState,
   dispatch: ((tr: Transaction) => void) | undefined,
   edit: RunEdit<K>
 ): boolean {
-  if (editShut(state, { kind: "insert", at: state.selection.from })) {
-    return false;
-  }
+  const { $from, from } = state.selection;
+  if (editShut(state, { kind: "insert", at: from })) return false;
   const target = caretPiece(state);
   if (matchesRunEdit(target.format, edit)) return false;
   const mark = editedMark(state, target, edit);
-  if (!mark) return false;
-  if (dispatch) {
-    const marks = state.storedMarks ?? state.selection.$from.marks();
-    dispatch(state.tr.setStoredMarks(mark.addToSet(marks)));
-  }
+  const tr = editedPieces(state, changedBy(emptyLinePieces(state), edit), edit);
+  if (!mark || !tr) return false;
+  dispatch?.(tr.setStoredMarks(mark.addToSet(marksWrittenAt(state, $from))));
   return true;
 }
 
@@ -160,10 +161,9 @@ export function runPropertyCommands<K extends EditableRunKey>(
       return pieces.length > 0 && pieces.every(isOn);
     },
     toggle: (on) => (state, dispatch) => {
-      const pieces = openStretches(
+      const pieces = shownPieces(
         state,
-        state.selection.empty ? [caretPiece(state)] : textPieces(state),
-        "mark"
+        (target) => openStretches(state, [target], "mark").length > 0
       );
       return set(pieces.every(isOn) ? null : on)(state, dispatch);
     },

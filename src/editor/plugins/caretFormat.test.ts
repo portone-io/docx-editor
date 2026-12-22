@@ -4,7 +4,7 @@
  * mark (§17.3.1.29).
  */
 
-import type { EditorState } from "prosemirror-state";
+import { AllSelection, type EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -17,9 +17,13 @@ import {
 } from "../../__testing__/docx";
 import { openComposition, runCommand, select } from "../../__testing__/editing";
 import { importDocx } from "../../docx/importDocx";
-import { toggleBold } from "../commands/formatting/editing";
-import { activeFontSize } from "../commands/formatting/reading";
+import { canFormatText, toggleBold } from "../commands/formatting/editing";
+import {
+  activeFontSize,
+  activeTextColor,
+} from "../commands/formatting/reading";
 import { isBoldActive } from "../commands/formattingCommands";
+import { undo } from "../commands/historyCommands";
 import { createEditorView, editorStateForSession } from "../createEditor";
 import { insertPlainText, insertPlainTextAt } from "../plainText";
 import { docxKeymap } from "./keymap";
@@ -339,5 +343,126 @@ describe("other ways of writing into an empty paragraph", () => {
     openComposition(view);
     view.dispatch(view.state.tr.insertText("한"));
     expect(documentXmlOf(view.state.doc, session)).toContain(written("한"));
+  });
+});
+
+describe("a format switched in an empty paragraph", () => {
+  const away = (state: EditorState) =>
+    inEmptyParagraph(select(inEmptyParagraph(state), 2, 2));
+  const opened = (rPr: string, content = "") =>
+    open(makeDocx(plain("Above") + markedParagraph(rPr, content)));
+  const pPr = (state: EditorState) => state.doc.child(1).attrs.pPr;
+
+  it("stays with the line, on or off, and goes with one undo", () => {
+    const { state } = opened(LOOK);
+    const off = runCommand(inEmptyParagraph(state), toggleBold);
+    expect(pPr(off)).toBe(
+      '<w:pPr><w:rPr><w:color w:val="FF0000"/><w:sz w:val="28"/></w:rPr></w:pPr>'
+    );
+    expect(isBoldActive(away(off))).toBe(false);
+    expect(isBoldActive(away(runCommand(off, toggleBold)))).toBe(true);
+
+    const undone = runCommand(off, undo);
+    expect(undone.doc.eq(state.doc)).toBe(true);
+    expect(isBoldActive(undone)).toBe(true);
+  });
+
+  it("leaves what records a change to the mark where it stands", () => {
+    const change = 'w:id="1" w:author="A" w:date="2026-01-01T00:00:00Z"';
+    const { state } = opened(`<w:ins ${change}/><w:i/><w:vanish/>`);
+    expect(pPr(runCommand(inEmptyParagraph(state), toggleBold))).toBe(
+      `<w:pPr><w:rPr><w:ins ${change}/><w:b/><w:bCs/><w:i/><w:vanish/></w:rPr></w:pPr>`
+    );
+  });
+
+  it("changes the mark and an empty run each from its own formatting", () => {
+    const { state, session } = opened(
+      '<w:color w:val="FF0000"/>',
+      "<w:r><w:rPr><w:i/></w:rPr></w:r>"
+    );
+    const bold = away(runCommand(inEmptyParagraph(state), toggleBold));
+    expect(pPr(bold)).toBe(
+      '<w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="FF0000"/></w:rPr></w:pPr>'
+    );
+    expect(documentXmlOf(type(bold, "ab").doc, session)).toContain(
+      written("ab", "<w:b/><w:bCs/><w:i/>")
+    );
+  });
+
+  it("keeps the rest of the look where no caret was put there first", () => {
+    const { state } = open(
+      makeDocx(markedParagraph('<w:color w:val="FF0000"/>') + plain("Below"))
+    );
+    expect(activeTextColor(state)).toBe("#FF0000");
+    expect(runCommand(state, toggleBold).doc.child(0).attrs.pPr).toBe(
+      '<w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="FF0000"/></w:rPr></w:pPr>'
+    );
+  });
+
+  it("switches off what the paragraph style switches on", () => {
+    const { state } = open(
+      makeStyledDocx(
+        plain("Above") + markedParagraph("", "", '<w:pStyle w:val="Lead"/>'),
+        '<w:style w:type="paragraph" w:styleId="Lead"><w:name w:val="Lead"/>' +
+          '<w:rPr><w:b/><w:sz w:val="40"/></w:rPr></w:style>'
+      )
+    );
+    const caret = inEmptyParagraph(state);
+    expect(isBoldActive(caret)).toBe(true);
+    expect(activeFontSize(caret)).toEqual({ kind: "size", pt: 20 });
+    expect(isBoldActive(away(runCommand(caret, toggleBold)))).toBe(false);
+  });
+
+  it("is refused in a locked cell", () => {
+    const { state } = open(
+      makeDocx(
+        '<w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:sdt>' +
+          '<w:sdtPr><w:id w:val="5"/><w:lock w:val="sdtContentLocked"/></w:sdtPr>' +
+          `<w:sdtContent><w:tc>${markedParagraph(LOOK)}</w:tc></w:sdtContent>` +
+          `</w:sdt></w:tr></w:tbl>${plain("End")}`
+      )
+    );
+    expect(toggleBold(inEmptyParagraph(state))).toBe(false);
+    const all = state.apply(state.tr.setSelection(new AllSelection(state.doc)));
+    const bold = runCommand(all, toggleBold);
+    expect(bold.doc.child(0).eq(state.doc.child(0))).toBe(true);
+  });
+
+  it("is taken on by the empty lines among selected text, in one step", () => {
+    const { state } = open(
+      makeDocx(plain("Above") + markedParagraph("<w:i/>") + plain("Below"))
+    );
+    const all = select(state, 1, state.doc.content.size - 1);
+    const bold = runCommand(all, toggleBold);
+    expect(pPr(bold)).toBe(
+      "<w:pPr><w:rPr><w:b/><w:bCs/><w:i/></w:rPr></w:pPr>"
+    );
+    expect(isBoldActive(bold)).toBe(true);
+    expect(runCommand(bold, toggleBold).doc.eq(state.doc)).toBe(true);
+    expect(runCommand(bold, undo).doc.eq(state.doc)).toBe(true);
+  });
+
+  it("is taken on by empty lines selected alone, and shown for them", () => {
+    const { state } = open(
+      makeDocx(plain("Above") + markedParagraph(LOOK) + markedParagraph(LOOK))
+    );
+    const lines = select(state, 8, 10);
+    expect(canFormatText(lines)).toBe(true);
+    expect(isBoldActive(lines)).toBe(true);
+    const off = runCommand(lines, toggleBold);
+    expect(isBoldActive(off)).toBe(false);
+    expect(
+      [off.doc.child(1), off.doc.child(2)].map((p) => p.attrs.pPr)
+    ).toEqual(
+      Array(2).fill(
+        '<w:pPr><w:rPr><w:color w:val="FF0000"/><w:sz w:val="28"/></w:rPr></w:pPr>'
+      )
+    );
+  });
+
+  it("writes nothing into a line that shows text", () => {
+    const { state } = open(makeDocx(plain("Above")));
+    const bold = runCommand(select(state, 6, 6), toggleBold);
+    expect(bold.doc.eq(state.doc)).toBe(true);
   });
 });

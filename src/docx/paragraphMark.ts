@@ -46,15 +46,25 @@ export function markRunProps(pPr: string | null): string | null {
   return held ? shared(held) : null;
 }
 
-/** The `w:pPr` with its paragraph mark wearing what this run's `w:rPr` says, null for a plain one */
+/**
+ * The `w:pPr` with its paragraph mark wearing what this run's `w:rPr` says, null for a plain one. The
+ * mark of a new paragraph starts with nothing of its own; one edited where it stands keeps that.
+ */
 export function withMarkRunProps(
   pPr: string | null,
-  rPr: string | null
+  rPr: string | null,
+  mark: "new" | "edited" = "new"
 ): string | null {
   const props = parseProps(pPr ?? "<w:pPr/>");
   if (props === null) return pPr;
   const held = propsChild(props.children, "rPr")?.xml ?? null;
-  const next = rPr === null ? null : shared(rPr);
+  const kept = mark === "edited" && held !== null ? parseProps(held) : null;
+  const worn = parseProps((rPr && shared(rPr)) ?? "<w:rPr/>");
+  if (worn === null) return pPr;
+  const written = (kept?.children ?? [])
+    .filter(({ name }) => OWN_TO_ITS_HOLDER.includes(name))
+    .reduce((rest, { name, xml }) => setChild(rest, name, xml, "pPr"), worn);
+  const next = renderProps(written) || null;
   return held === next
     ? pPr
     : renderProps(setChild(props, "rPr", next)) || null;
