@@ -1,0 +1,48 @@
+/** The run properties of a paragraph mark (`w:pPr/w:rPr`, §17.3.1.29) */
+
+import type { Mark, Node as PMNode } from "prosemirror-model";
+import { parseProps, propsChild, renderProps, setChild } from "../ooxml/props";
+import { docxSchema } from "../schema";
+import { wrapperMarks } from "../schema/wrappers";
+
+/**
+ * What a paragraph mark's properties and those of a run do not hand to each other: what records a
+ * change made to the mark itself, the width its own characters are fitted to, and what hides it. The
+ * editor draws hidden text like any other, so text typed hidden would be missing only once the file
+ * is opened in Word.
+ */
+const OWN_TO_ITS_HOLDER: readonly string[] = [
+  "ins",
+  "del",
+  "moveFrom",
+  "moveTo",
+  "rPrChange",
+  "fitText",
+  "vanish",
+  "specVanish",
+];
+
+/** The `w:rPr` with only what a run and a paragraph mark share. null where nothing is left */
+function shared(rPr: string): string | null {
+  const props = parseProps(rPr);
+  if (props === null) return null;
+  const kept = OWN_TO_ITS_HOLDER.filter((name) =>
+    propsChild(props.children, name)
+  ).reduce((rest, name) => setChild(rest, name, null, "pPr"), props);
+  return kept.children.length === 0 ? null : renderProps(kept);
+}
+
+/** The `w:rPr` a run takes from the mark of the paragraph with these properties. null for none */
+export function markRunProps(pPr: string | null): string | null {
+  const props = pPr === null ? null : parseProps(pPr);
+  const held = props && propsChild(props.children, "rPr")?.xml;
+  return held ? shared(held) : null;
+}
+
+/** The wrappers whose look this node wears rather than one of its own: a link, a placeholder's control */
+export function dressingOf(node: PMNode): readonly Mark[] {
+  return wrapperMarks(node).filter(
+    ({ type, attrs }) =>
+      type === docxSchema.marks.link || attrs.showingPlaceholder === true
+  );
+}

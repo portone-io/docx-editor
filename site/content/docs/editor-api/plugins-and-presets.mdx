@@ -19,6 +19,10 @@ controls accept any three- or six-digit HEX color besides the presets.
 Pass ProseMirror plugins through the `plugins` prop.
 They sit ahead of the built-in plugins, so a keymap of yours can override a binding such as `Mod-k`.
 
+`tr.insertText` writes with the marks stored for the caret wherever the text goes, and a caret in an
+empty paragraph has the formatting of that line stored; call `tr.setStoredMarks(null)` first to put
+text in at another position.
+
 A plugin that sets its own `clipboardSerializer` replaces the editor's, which is not exported.
 Do not build one from the schema with `DOMSerializer.fromSchema(docxSchema)`: it puts raw XML and
 comment identities on the clipboard, and the editor no longer recognizes the copy when it is pasted

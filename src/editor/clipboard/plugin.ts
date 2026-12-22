@@ -23,6 +23,7 @@ import {
 import { clipboardSerializer, clipboardText } from "../../schema/clipboard";
 import { numIdsIn } from "../commands/listCommands";
 import { documentOf } from "../editorDocument";
+import { marksWrittenAt } from "../formatSource";
 import { insertPlainText } from "../plainText";
 import { moveCaretToDrop } from "../plugins/dropCaret";
 import { documentNumbering } from "../plugins/numberingDecorations";
@@ -213,11 +214,11 @@ export function docxClipboard(options: ClipboardOptions = {}): Plugin {
       },
       clipboardParser: parser,
       clipboardSerializer: serializer,
-      clipboardTextParser(text, context, plain) {
+      clipboardTextParser(text, context, plain, view) {
         // `plain` here means Shift/API text paste. transformPasted's similarly named argument
         // is also true for an ordinary paste with no HTML, which may still carry an image file.
         parser.setPlainText(plain);
-        return plainTextSlice(text, context);
+        return plainTextSlice(text, marksWrittenAt(view.state, context));
       },
       clipboardTextSerializer: clipboardText,
       transformCopied(slice, view) {

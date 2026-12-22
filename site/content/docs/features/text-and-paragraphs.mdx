@@ -22,7 +22,10 @@ control.
 Typed text takes the formatting of the nearest text in its paragraph, before the caret or else
 after it, passing over what is not drawn, such as a bookmark or a formatted run with no text and no
 highlight or shading of its own.
-In a paragraph with no text, it takes the formatting of a formatted run with no text.
+It does not take the look of a note's number, a link, a placeholder, or an image it is typed beside.
+In a paragraph with no text, it takes the formatting of a formatted run with no text, or else the
+formatting the file keeps for the empty line itself, as in Word.
+The toolbar shows that formatting as soon as the caret is there.
 
 ## Paragraphs
 
@@ -58,6 +61,9 @@ but not drawn.
 
 A list counting in any other format is shown with decimal numbers, and a picture bullet as the
 character written beside it.
+
+An empty paragraph is as tall as its paragraph style makes it, so the line can change height once
+text of another size is typed there.
 
 Tab leaders and bar tabs are kept in the file but not drawn.
 
