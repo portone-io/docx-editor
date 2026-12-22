@@ -32,6 +32,7 @@ import {
   createEditorView,
   editorStateForSession,
 } from "../editor/createEditor";
+import { editShut } from "../schema/guards";
 import { storyKey, storyNodeOf } from "../schema/stories";
 import {
   addColumnAfter,
@@ -486,6 +487,16 @@ describe("a row an edit leaves without a cell beside a kept cell", () => {
     );
   };
 
+  /** The same with a column between them whose deletion leaves the rows of three and four bare */
+  const beforeDeletion = (kept: readonly string[]) =>
+    tall(kept, [
+      cell("b1") + cell("d1"),
+      cell("b2") + START.replace("merged", "d2"),
+      cell("b3") + held("d three"),
+      cell("b4") + held("d four"),
+      cell("b5") + cell("d5"),
+    ]).replace("<w:gridCol", '<w:gridCol w:w="1000"/><w:gridCol');
+
   function expectMiddleRowsGone(
     state: EditorState,
     edited: EditorState,
@@ -517,22 +528,99 @@ describe("a row an edit leaves without a cell beside a kept cell", () => {
   });
 
   it("goes with the cells it held after its column is deleted, and leaves the others in their rows", () => {
-    const body = tall(
-      names.map((name) => held(name)),
-      [
-        cell("b1") + cell("d1"),
-        cell("b2") + START.replace("merged", "d2"),
-        cell("b3") + held("d three"),
-        cell("b4") + held("d four"),
-        cell("b5") + cell("d5"),
-      ]
-    ).replace("<w:gridCol", '<w:gridCol w:w="1000"/><w:gridCol');
+    const body = beforeDeletion(names.map((name) => held(name)));
     const { state, session } = open(body);
     const deleted = run(state, "b2", deleteColumn);
     const xml = expectMiddleRowsGone(state, deleted, session);
     expect(count(xml, "<w:vMerge/>")).toBe(4);
     expect(xml).not.toContain("d three");
   });
+
+  it("stays where it holds one end of a bookmark", () => {
+    const start = '<w:bookmarkStart w:id="5" w:name="out"/>';
+    const end = '<w:bookmarkEnd w:id="5"/>';
+    const reaching = [
+      held("two"),
+      held("three", start),
+      held("four"),
+      held("five", end),
+    ];
+    const { state } = open(tall(reaching));
+    expect(mergeCells(selectCells(state, "b2", "b4"))).toBe(false);
+    expect(mergeCells(selectCells(state, "b4", "b5"))).toBe(false);
+    expect(mergeCells(selectCells(state, "b2", "b5"))).toBe(true);
+
+    const canDelete = (kept: readonly string[]) => {
+      const opened = open(beforeDeletion(kept)).state;
+      return deleteColumn(select(opened, posOfText(opened.doc, "b2")));
+    };
+    expect(canDelete(reaching)).toBe(false);
+    expect(
+      canDelete([
+        held("two"),
+        held("three", start),
+        held("four", end),
+        held("five"),
+      ])
+    ).toBe(true);
+  });
+});
+
+describe("a range marker inside a kept cell", () => {
+  const OPEN = '<w:bookmarkStart w:id="5" w:name="inside"/>';
+  const CLOSE = '<w:bookmarkEnd w:id="5"/>';
+  const wholeTableIn = (state: EditorState) => {
+    const at = state.doc.resolve(posOfText(state.doc, "merged")).before(1);
+    const size = state.doc.nodeAt(at)?.nodeSize ?? 0;
+    return { kind: "replace", from: at, to: at + size } as const;
+  };
+
+  it("goes with the cell when the whole range stands in it", () => {
+    const body = BODY.replace(FIRST, withInside(FIRST, OPEN + CLOSE));
+    const { state, session } = open(body);
+    const kept = documentXmlOf(typed(state, "b1").doc, session);
+    expect(count(kept, OPEN + CLOSE)).toBe(1);
+    const xml = documentXmlOf(run(state, "b2", deleteRow).doc, session);
+    expect(xml).not.toContain("bookmark");
+  });
+
+  it("lets an edit through that takes both ends away in two cells", () => {
+    const body = BODY.replace(FIRST, withInside(FIRST, OPEN)).replace(
+      LAST,
+      withInside(LAST, CLOSE)
+    );
+    const { state, session } = open(body);
+    expect(editShut(state, wholeTableIn(state))).toBe(false);
+    for (const edited of [
+      run(state, "merged", splitCell),
+      run(state, "merged", deleteColumn),
+      runCommand(selectCells(state, "b2", "b3"), deleteRow),
+    ]) {
+      expect(documentXmlOf(edited.doc, session)).not.toContain("bookmark");
+    }
+    expect(deleteRow(select(state, posOfText(state.doc, "b2")))).toBe(false);
+    expect(deleteRow(select(state, posOfText(state.doc, "b3")))).toBe(false);
+  });
+
+  it.each([
+    ["in it", withInside(FIRST, OPEN)],
+    ["right after it", FIRST + OPEN],
+  ])(
+    "holds its row in place when the range starts %s and ends outside",
+    (_name, first) => {
+      const body = BODY.replace(FIRST, first).replace(
+        "<w:p><w:r><w:t>after",
+        `<w:p>${CLOSE}<w:r><w:t>after`
+      );
+      const { state, session } = open(body);
+      const at = (text: string) => select(state, posOfText(state.doc, text));
+      expect(deleteRow(at("b2"))).toBe(false);
+      expect(splitCell(at("merged"))).toBe(false);
+      expect(deleteRow(at("b3"))).toBe(true);
+      expect(editShut(state, wholeTableIn(state))).toBe(true);
+      expect(documentXmlOf(typed(state, "b2").doc, session)).toContain(first);
+    }
+  );
 });
 
 describe("a merge copied or moved", () => {

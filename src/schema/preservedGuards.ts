@@ -29,7 +29,8 @@ import {
   PERMISSION_MARKERS,
   RANGE_MARKERS,
 } from "../ooxml/rangeMarkers";
-import { parseAttrs } from "../ooxml/tagScan";
+import { annotationTags, parseAttrs } from "../ooxml/tagScan";
+import { toContinuedCells } from "./continuedCells";
 import {
   type ChangeGuard,
   type EditGuardName,
@@ -138,8 +139,65 @@ function markerFragments(xml: string): string[] {
   });
 }
 
+/** A range marker standing in a cell that continues a vertical merge */
+interface HiddenMarker {
+  readonly name: string;
+  readonly id: string | null;
+  readonly tag: string;
+}
+
+/**
+ * The comment markers are left out: a comment is taken away through its own nodes, and an edit to
+ * the merge may shorten its range as an edit to any other text may.
+ */
+const guardedRanges = new Set([...RANGE_MARKERS, ...PERMISSION_MARKERS]);
+
+function hiddenMarkers(xml: string): HiddenMarker[] {
+  return annotationTags(xml, guardedRanges).map(({ name, id, from, to }) => ({
+    name,
+    id,
+    tag: xml.slice(from, to),
+  }));
+}
+
+/**
+ * The markers here whose other end is not here too.
+ *
+ * A range that opens and closes among these goes whole when the cells holding it do and leaves
+ * nothing dangling. Those cells are on no page, so refusing an edit over such a range would refuse
+ * it over something the user has no way to find.
+ */
+function openEnds(markers: readonly HiddenMarker[]): Set<HiddenMarker> {
+  const open = new Map<string, HiddenMarker>();
+  for (const marker of markers) {
+    const range = `${marker.name.replace(/(Start|End)$/, "")}:${marker.id}`;
+    const closes =
+      marker.name.endsWith("End") && open.get(range)?.name.endsWith("Start");
+    if (closes) open.delete(range);
+    else open.set(range, marker);
+  }
+  return new Set(open.values());
+}
+
+const markersByCells = new WeakMap<object, boolean>();
+
+/** Read once per list, since a keystroke in the cell carrying one asks about it again */
+function hidesMarkers(node: PMNode): boolean {
+  const held: unknown = node.attrs.continuedCells;
+  if (typeof held !== "object" || held === null) return false;
+  const known = markersByCells.get(held);
+  if (known !== undefined) return known;
+  const hides = toContinuedCells(held).some(
+    ({ xml, trailingXml }) =>
+      hiddenMarkers(xml + (trailingXml ?? "")).length > 0
+  );
+  markersByCells.set(held, hides);
+  return hides;
+}
+
 function hasMarkerAttrs(node: PMNode): boolean {
   return (
+    hidesMarkers(node) ||
     ((node.type.name === "table" || node.type.name === "tableRow") &&
       typeof node.attrs.leadingXml === "string") ||
     ((node.type.name === "tableCell" || node.type.name === "tableRow") &&
@@ -190,9 +248,14 @@ function markerAttrsReached(tr: Transaction): boolean {
 }
 
 function preservedFragments(doc: PMNode): string[] {
-  const found: string[] = [];
+  const found: (string | HiddenMarker)[] = [];
+  const hidden: HiddenMarker[] = [];
   visitPreservedFragments(doc, (node, _pos, xml, attr) => {
-    if (attr !== undefined && xml !== null) {
+    if (attr === "continuedCells" && xml !== null) {
+      const markers = hiddenMarkers(xml);
+      found.push(...markers);
+      hidden.push(...markers);
+    } else if (attr !== undefined && xml !== null) {
       found.push(
         ...markerFragments(xml).map((fragment) => `marker:${fragment}`)
       );
@@ -200,7 +263,23 @@ function preservedFragments(doc: PMNode): string[] {
       found.push(preservedSignature(node));
     }
   });
-  return found;
+  const open = openEnds(hidden);
+  return found.flatMap((entry) => {
+    if (typeof entry === "string") return [entry];
+    return open.has(entry) ? [`marker:${entry.tag}`] : [];
+  });
+}
+
+/** Whether taking this stretch away takes a cell with it whose range has its other end outside */
+function splitsHiddenRange(doc: PMNode, from: number, to: number): boolean {
+  const taken: HiddenMarker[] = [];
+  visitPreservedFragments(doc, (node, pos, xml, attr) => {
+    if (attr !== "continuedCells" || xml === null) return;
+    if (pos >= from && pos + node.nodeSize <= to) {
+      taken.push(...hiddenMarkers(xml));
+    }
+  });
+  return openEnds(taken).size > 0;
 }
 
 export const preservedGuard: ChangeGuard = {
@@ -212,9 +291,11 @@ export const preservedGuard: ChangeGuard = {
     if (guardedNodes.shuts(intent, state)) return true;
     if (intent.kind !== "replace") return false;
     let shut = false;
+    let hides = false;
     state.doc.nodesBetween(intent.from, intent.to, (node, pos) => {
       if (intent.from > pos && intent.to < pos + node.nodeSize) return true;
       if (!hasMarkerAttrs(node)) return true;
+      hides ||= hidesMarkers(node);
       for (const attr of ["leadingXml", "trailingXml"]) {
         const xml = node.attrs[attr];
         if (typeof xml === "string" && markerFragments(xml).length > 0)
@@ -222,7 +303,9 @@ export const preservedGuard: ChangeGuard = {
       }
       return !shut;
     });
-    return shut;
+    return (
+      shut || (hides && splitsHiddenRange(state.doc, intent.from, intent.to))
+    );
   },
 };
 

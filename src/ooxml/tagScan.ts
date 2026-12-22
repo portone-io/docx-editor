@@ -65,6 +65,38 @@ export function readTag(source: string, lt: number): Tag | null {
   return null;
 }
 
+/** One end of a range, or a reference to something annotated, where it stands in a fragment */
+export interface AnnotationTag {
+  /** The local name of the element */
+  name: string;
+  id: string | null;
+  from: number;
+  to: number;
+}
+
+/** Every element of these local names the fragment holds, at any depth, in the order written */
+export function annotationTags(
+  xml: string,
+  names: ReadonlySet<string>
+): AnnotationTag[] {
+  const found: AnnotationTag[] = [];
+  for (let lt = xml.indexOf("<"); lt !== -1; ) {
+    const tag = readTag(xml, lt);
+    if (tag === null) break;
+    const name = tag.name.slice(tag.name.indexOf(":") + 1);
+    if (names.has(name) && (tag.kind === "open" || tag.kind === "empty")) {
+      const closed =
+        tag.kind === "empty" ? -1 : xml.indexOf(`</${tag.name}>`, tag.end);
+      const attrs = xml.slice(tag.nameEnd, tag.end).replace(/\/?>$/, "").trim();
+      const id = parseAttrs(attrs)?.find(([key]) => /(^|:)id$/.test(key))?.[1];
+      const to = closed === -1 ? tag.end : closed + tag.name.length + 3;
+      found.push({ name, id: id ?? null, from: lt, to });
+    }
+    lt = xml.indexOf("<", tag.end);
+  }
+  return found;
+}
+
 /**
  * Where the root element's opening tag starts, past the prolog.
  *
