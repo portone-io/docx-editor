@@ -8,7 +8,7 @@
  */
 
 import type { Node as PMNode } from "prosemirror-model";
-import { CLONE_POLICIES } from "../docx/cloning";
+import { CLONE_POLICIES, newCellParagraphAttrs } from "../docx/cloning";
 import { type GridRect, withoutRepeatedHeader } from "../docx/tableFormatting";
 import { toRowFormat } from "../model/format";
 
@@ -53,6 +53,22 @@ export function inheritCellAttrs(
   overrides: NodeAttrs = {}
 ): NodeAttrs {
   return { ...CLONE_POLICIES.tableCell.attrs(cell, "copy"), ...overrides };
+}
+
+/**
+ * The empty paragraph a new cell starts with, made like the reference cell's first paragraph
+ * holding text, or its first where none does. null for a cell holding no paragraph.
+ */
+export function inheritCellParagraph(cell: PMNode): PMNode | null {
+  const paragraphs: PMNode[] = [];
+  cell.descendants((node) => {
+    if (node.type.name === "paragraph") paragraphs.push(node);
+    return !node.isTextblock;
+  });
+  const source =
+    paragraphs.find((paragraph) => paragraph.textContent !== "") ??
+    paragraphs[0];
+  return source ? source.type.create(newCellParagraphAttrs(source)) : null;
 }
 
 /**
