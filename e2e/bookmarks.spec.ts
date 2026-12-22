@@ -12,6 +12,7 @@ import { expect, type Page, test } from "@playwright/test";
 import type { ShownReport } from "./harness/api";
 import {
   blocks,
+  caretAt,
   docText,
   openHarness,
   pressModKey,
@@ -356,6 +357,66 @@ test("new text stands inside a bookmark whose text went in part, and alone where
   await NEW(page);
   expect(await lines(page)).toContain(`${MARKER}${MARKER}New`);
 });
+
+/**
+ * What a caret beside a marker writes, by the line it stands in. The browser draws the spots on
+ * either side of a marker as one, so only the document can say which of them the text went to.
+ */
+const WRITES: Readonly<Record<string, readonly [Gesture, string]>> = {
+  "typed letters": [NEW, "New"],
+  "composed Hangul": [composeHangul, "한글"],
+};
+
+for (const [line, holds] of [
+  ["Heading words", "an empty pair opening a line"],
+  ["Clause words", "a pair around a line"],
+  ["Split wo", "an empty pair inside a word"],
+  ["defined term", "a pair around a term"],
+  ["noted words", "a pair around a commented term"],
+] as const) {
+  for (const [writing, [write, text]] of Object.entries(WRITES)) {
+    test(`${writing} stand where the caret is beside ${holds}, once`, async ({
+      page,
+    }) => {
+      await openHarness(page, "bookmarks");
+      const drawn = await lines(page);
+      const index = drawn.findIndex((it) => it.includes(line));
+      const before = drawn[index];
+      const beside = [...before].flatMap((it, at) =>
+        it === MARKER ? [at, at + 1] : []
+      );
+      for (const at of new Set(beside)) {
+        await openHarness(page, "bookmarks");
+        await caretAt(page, index, at);
+        await settle(page);
+        await write(page);
+        expect((await lines(page))[index]).toBe(
+          before.slice(0, at) + text + before.slice(at)
+        );
+      }
+    });
+  }
+}
+
+for (const [writing, [write, text]] of Object.entries(WRITES)) {
+  test(`${writing} take the place of a bookmark's first word, inside it`, async ({
+    page,
+  }) => {
+    const first = (word: string): Gesture =>
+      drag([word, 0], [word, word.length]);
+    await openHarness(page, "bookmarks");
+    await first("defined")(page);
+    await write(page);
+    expect(await lines(page)).toContain(
+      `Text with a ${MARKER}${text} term${MARKER} inside`
+    );
+
+    await first("Wrapped")(page);
+    await press("Delete")(page);
+    await write(page);
+    expect(await lines(page)).toContain(`${MARKER}${text} title${MARKER}`);
+  });
+}
 
 test("a cut bookmark comes back where its text is pasted, once", async ({
   page,

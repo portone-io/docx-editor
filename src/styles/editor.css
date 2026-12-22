@@ -68,10 +68,19 @@
   background: #f1f1f1;
 }
 
-.docx-editor-comment-marker {
-  display: inline;
+/*
+ * What marks a spot in a line and draws nothing: a comment's marks, and a preserved element such as
+ * a bookmark's end. It stands out of the flow, because Chrome drops the composition open beside a
+ * box in the line and writes the syllable again. `visibility: hidden` and `display: none` do not
+ * drop it, but text typed there then lands on the other side of the mark. The height is what a
+ * panel opened at the caret is placed below.
+ */
+.docx-editor-comment-marker,
+.docx-editor-raw-inline[data-display="hidden"],
+.docx-editor-raw-run[data-display="hidden"] {
+  position: absolute;
   width: 0;
-  height: 0;
+  height: 1lh;
   overflow: hidden;
 }
 
@@ -1148,14 +1157,6 @@ button.docx-editor-comment-body {
 .docx-editor-raw-inline,
 .docx-editor-raw-run {
   vertical-align: baseline;
-}
-
-/* Elements that, like bookmarks, must not be visible */
-.docx-editor-raw-inline[data-display="hidden"],
-.docx-editor-raw-run[data-display="hidden"] {
-  display: inline-block;
-  width: 0;
-  overflow: hidden;
 }
 
 /* A character the file stands for and the editor cannot type, drawn as itself */
