@@ -9,7 +9,8 @@ Insert and remove rows, columns, and tables.
 Pressing Tab in the last cell adds a row below, with the caret in its first cell.
 A new row takes its height, and the shading and borders of its cells, from the row above it, or from the row below when it goes in at the top or right under the header rows.
 Each new cell also takes the paragraph formatting of the cell it is made from, such as its alignment and list number; a body row made from a header row starts plain.
-Text typed into a new row has the default look of its paragraph style, without the bold, size, or color set on the text of the other row.
+Text typed into a cell of a new row or column looks like the first text of the cell it is made from, such as its font, size, bold, and color; the look of a link or of a placeholder is not taken over.
+The cells of a new column do not take over the alignment or the paragraph style of the column beside them.
 Merge, split, and resize columns and rows, and format, vertically align, and pad cells.
 Merging whole rows leaves one row, at least as tall as the heights set on them added up.
 That row is repeated on each page as a header only where every row merged into it was a header row.

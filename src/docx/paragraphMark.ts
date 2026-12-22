@@ -3,6 +3,7 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import { parseProps, propsChild, renderProps, setChild } from "../ooxml/props";
 import { docxSchema } from "../schema";
+import { isEmptyRun } from "../schema/emptyRuns";
 import { wrapperMarks } from "../schema/wrappers";
 
 /**
@@ -65,4 +66,35 @@ export function dressingOf(node: PMNode): readonly Mark[] {
     ({ type, attrs }) =>
       type === docxSchema.marks.link || attrs.showingPlaceholder === true
   );
+}
+
+/** The run properties of the first match in the cell with a look of its own. undefined for none */
+function firstRunProps(
+  cell: PMNode,
+  matches: (node: PMNode) => boolean
+): string | null | undefined {
+  let found: string | null | undefined;
+  cell.descendants((node) => {
+    if (found !== undefined || node.attrs.showingPlaceholder === true) {
+      return false;
+    }
+    if (matches(node) && dressingOf(node).length === 0) {
+      found = runPropsOf(node.marks);
+    }
+    return true;
+  });
+  return found;
+}
+
+/**
+ * The run properties a cell is written in: those of its first text, of its first run waiting to be
+ * filled where it holds none, and else of this paragraph's mark.
+ */
+export function cellRunProps(cell: PMNode, paragraph: PMNode): string | null {
+  const text = firstRunProps(cell, (node) => node.isText);
+  if (text !== undefined) return text;
+  const blank = firstRunProps(cell, isEmptyRun);
+  if (blank !== undefined) return blank;
+  const pPr: unknown = paragraph.attrs.pPr;
+  return markRunProps(typeof pPr === "string" ? pPr : null);
 }

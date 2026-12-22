@@ -196,7 +196,9 @@ const PLACEMENT: readonly string[] = [
  * reference included so that a numbered column counts on, and nothing that names it, places it or
  * records a change to it.
  */
-export function newCellParagraphAttrs(source: PMNode): Attrs {
+export function newCellParagraphAttrs(
+  source: PMNode
+): Attrs & { pPr: string | null } {
   const attrs = CLONE_POLICIES.paragraph.attrs(source, "copy");
   const { pPr } = attrs;
   return {
@@ -204,7 +206,7 @@ export function newCellParagraphAttrs(source: PMNode): Attrs {
     pPr:
       typeof pPr === "string"
         ? withoutProps(pPr, [...PLACEMENT, ...TRACKED_CHANGES])
-        : pPr,
+        : null,
   };
 }
 
