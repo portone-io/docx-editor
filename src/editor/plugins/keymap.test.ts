@@ -19,6 +19,7 @@ import {
   isStrikeActive,
   isUnderlineActive,
 } from "../commands/formattingCommands";
+import { undo } from "../commands/historyCommands";
 import { documentHasLocked, lockSelection } from "../commands/lockCommands";
 import { createEditorState, editorStateForSession } from "../createEditor";
 import { editRefusal } from "../editRefusal";
@@ -213,6 +214,151 @@ describe("Enter", () => {
     expect(split.doc.childCount).toBe(3);
     expect(sectionBreaksIn(split, 0)).toEqual([]);
     expect(sectionBreaksIn(split, 1)).toEqual(["<w:sectPr>"]);
+  });
+});
+
+describe("the paragraph mark after Enter", () => {
+  const RED = '<w:color w:val="FF0000"/>';
+  const props = (rPr: string) => rPr && `<w:rPr>${rPr}</w:rPr>`;
+  const run = (text: string, rPr = "") =>
+    `<w:r>${props(rPr)}<w:t xml:space="preserve">${text}</w:t></w:r>`;
+  const paragraph = (content: string, mark = "", pPr = "") =>
+    `<w:p><w:pPr>${pPr}${props(mark)}</w:pPr>${content}</w:p>`;
+  const openedBody = (body: string) =>
+    editorStateForSession(importDocx(makeNotesDocx(body)));
+
+  const enter = (state: EditorState) => runCommand(state, docxKeymap.Enter);
+  /** Enter with the caret at the end of the first paragraph */
+  const enterAtEnd = (body: string) => {
+    const state = openedBody(body);
+    return enter(select(state, state.doc.child(0).nodeSize - 1));
+  };
+  const pPr = (state: EditorState, index: number) =>
+    state.doc.child(index).attrs.pPr;
+  const type = (state: EditorState, text: string) =>
+    state.apply(state.tr.insertText(text));
+
+  it("carries the look of the text before it, and what is typed next too", () => {
+    const body = paragraph(
+      run("plain ") + run("red", RED),
+      "<w:i/>",
+      '<w:jc w:val="right"/>'
+    );
+    const state = openedBody(body);
+    const split = enter(select(state, state.doc.child(0).nodeSize - 1));
+    expect(pPr(split, 0)).toBe(
+      '<w:pPr><w:jc w:val="right"/><w:rPr><w:i/></w:rPr></w:pPr>'
+    );
+    expect(pPr(split, 1)).toBe(
+      `<w:pPr><w:jc w:val="right"/>${props(RED)}</w:pPr>`
+    );
+    expect(serializeParagraph(type(split, "next").doc.child(1))).toContain(
+      run("next", RED)
+    );
+    expect(runCommand(split, undo).doc.eq(state.doc)).toBe(true);
+  });
+
+  it("carries a format switched on just before", () => {
+    const state = select(openedBody(paragraph(run("plain"))), 6);
+    const split = enter(runCommand(state, docxKeymap["Mod-b"]));
+    expect(pPr(split, 1)).toBe(`<w:pPr>${props("<w:b/><w:bCs/>")}</w:pPr>`);
+    expect(pPr(enter(split), 2)).toBe(pPr(split, 1));
+  });
+
+  it("is plain after plain text", () => {
+    expect(pPr(enterAtEnd(paragraph(run("plain"), RED)), 1)).toBeNull();
+  });
+
+  it("is that of a list's next item too", () => {
+    const list = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>';
+    expect(pPr(enterAtEnd(paragraph(run("one", RED), "", list)), 1)).toBe(
+      `<w:pPr>${list}${props(RED)}</w:pPr>`
+    );
+  });
+
+  it("stays as it was where the text is split in the middle", () => {
+    const body = paragraph(run("red", RED), "<w:i/>");
+    const split = enter(select(openedBody(body), 2));
+    expect([pPr(split, 0), pPr(split, 1)]).toEqual([
+      `<w:pPr>${props("<w:i/>")}</w:pPr>`,
+      `<w:pPr>${props("<w:i/>")}</w:pPr>`,
+    ]);
+  });
+
+  it("follows the text before a selection the key replaced", () => {
+    const body = paragraph(run("red", RED) + run(" and italic", "<w:i/>"));
+    const split = enter(select(openedBody(body), 3, 15));
+    expect(pPr(split, 1)).toBe(`<w:pPr>${props(RED)}</w:pPr>`);
+  });
+
+  const placeholder =
+    '<w:sdt><w:sdtPr><w:id w:val="5"/><w:showingPlcHdr/></w:sdtPr><w:sdtContent>' +
+    run("Click here", '<w:color w:val="808080"/>') +
+    "</w:sdtContent></w:sdt>";
+
+  it.each([
+    [
+      "a link",
+      '<w:hyperlink w:anchor="here">' +
+        run("link", '<w:u w:val="single"/>') +
+        "</w:hyperlink>",
+    ],
+    ["a control's placeholder", placeholder],
+    [
+      "a note's number",
+      '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="2"/></w:r>',
+    ],
+  ])("takes nothing from %s", (_, content) => {
+    expect(pPr(enterAtEnd(paragraph(run("red", RED) + content)), 1)).toBe(
+      `<w:pPr>${props(RED)}</w:pPr>`
+    );
+    expect(pPr(enterAtEnd(paragraph(content, RED)), 1)).toBe(
+      `<w:pPr>${props(RED)}</w:pPr>`
+    );
+
+    const state = openedBody(paragraph(run("red", RED) + content));
+    const behind = select(state, state.doc.child(0).nodeSize - 1);
+    expect(pPr(enter(type(behind, ".")), 1)).toBe(
+      `<w:pPr>${props(RED)}</w:pPr>`
+    );
+    expect(pPr(enter(runCommand(behind, docxKeymap["Mod-b"])), 1)).toBe(
+      `<w:pPr>${props(`<w:b/><w:bCs/>${RED}`)}</w:pPr>`
+    );
+  });
+
+  it("takes nothing from a placeholder emptied before the key", () => {
+    const state = openedBody(paragraph(run("red ", RED) + placeholder));
+    const at = posOfText(state.doc, "Click here") - 1;
+    const over = select(state, at, at + "Click here".length);
+    const emptied = over.apply(over.tr.deleteSelection());
+    expect(pPr(enter(emptied), 1)).toBe(`<w:pPr>${props(RED)}</w:pPr>`);
+  });
+
+  it("carries the look past what draws nothing at the end of the line", () => {
+    const bookmark =
+      '<w:bookmarkStart w:id="1" w:name="here"/><w:bookmarkEnd w:id="1"/>';
+    const body = paragraph(run("red", RED) + bookmark);
+    expect(pPr(enter(select(openedBody(body), 4)), 1)).toBe(
+      `<w:pPr>${props(RED)}</w:pPr>`
+    );
+  });
+
+  it("carries no width the text was fitted to", () => {
+    const fitted = `${RED}<w:fitText w:val="2000" w:id="5"/>`;
+    expect(pPr(enterAtEnd(paragraph(run("red", fitted))), 1)).toBe(
+      `<w:pPr>${props(RED)}</w:pPr>`
+    );
+  });
+
+  it.each([
+    ["text", run("red", RED)],
+    ["nothing", ""],
+  ])("records no change to a mark made after %s", (_, content) => {
+    const author = 'w:author="A" w:date="2026-01-01T00:00:00Z"';
+    const inserted = `<w:ins w:id="1" ${author}/>${RED}`;
+    const split = enterAtEnd(paragraph(content, inserted));
+    expect(pPr(split, 0)).toBe(`<w:pPr>${props(inserted)}</w:pPr>`);
+    expect(pPr(split, 1)).toBe(`<w:pPr>${props(RED)}</w:pPr>`);
   });
 });
 

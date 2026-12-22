@@ -38,6 +38,7 @@ import {
   type StepMap,
 } from "prosemirror-transform";
 import type { EditorView } from "prosemirror-view";
+import type { FormattingContext } from "../../docx/formatting";
 import { docxSchema } from "../../schema";
 import {
   controlAttrs,
@@ -61,7 +62,8 @@ import {
   wrapperMarks,
   wrappersOf,
 } from "../../schema/wrappers";
-import { formatSourceAt, sameRun } from "../formatSource";
+import { documentFormatting } from "../documentStyles";
+import { formatSourceAt, ruledMarksAt, sameRun } from "../formatSource";
 
 /** Where the caret keeps writing into the controls it wrote into, while it stays there */
 type Continuing = {
@@ -534,7 +536,8 @@ function dropFilled(tr: Transaction, filled: readonly Fill[]): void {
 function continuingAfter(
   tr: Transaction,
   written: readonly Written[],
-  previous: Continuing
+  previous: Continuing,
+  formatting: FormattingContext
 ): Continuing {
   const caret =
     tr.selection instanceof TextSelection ? tr.selection.$cursor : null;
@@ -544,7 +547,11 @@ function continuingAfter(
   const at = caret.pos;
   const wrote = written.find(({ to }) => tr.mapping.map(to, 1) === at);
   if (wrote) {
-    const marks = wrote.first?.marks ?? [];
+    const beside = wrote.first?.marks ?? [];
+    // A placeholder's look goes with the placeholder
+    const marks = beside.some((mark) => mark.attrs.showingPlaceholder === true)
+      ? (ruledMarksAt(caret, formatting) ?? [])
+      : beside;
     return { at, format: marks.filter((mark) => !isWrapperType(mark.type)) };
   }
   if (previous === null || tr.mapping.map(previous.at) !== at) return null;
@@ -629,7 +636,7 @@ export function controlContents(): Plugin<Continuing> {
       restyleFilled(tr, filled);
       dropFilled(tr, filled);
       const continuing = transactions.some(userEdit)
-        ? continuingAfter(tr, written, previous)
+        ? continuingAfter(tr, written, previous, documentFormatting(newState))
         : (previous ??
           (reading && !composing ? resumed(tr, transactions, was) : null));
       // Stored marks are how ProseMirror ends a composition, so none are set under an open one.

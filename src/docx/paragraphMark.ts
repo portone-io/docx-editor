@@ -22,6 +22,12 @@ const OWN_TO_ITS_HOLDER: readonly string[] = [
   "specVanish",
 ];
 
+/** The `w:rPr` of the run these marks stand in. null for none */
+export function runPropsOf(marks: readonly Mark[]): string | null {
+  const rPr: unknown = docxSchema.marks.run.isInSet(marks)?.attrs.rPr;
+  return typeof rPr === "string" ? rPr : null;
+}
+
 /** The `w:rPr` with only what a run and a paragraph mark share. null where nothing is left */
 function shared(rPr: string): string | null {
   const props = parseProps(rPr);
@@ -37,6 +43,20 @@ export function markRunProps(pPr: string | null): string | null {
   const props = pPr === null ? null : parseProps(pPr);
   const held = props && propsChild(props.children, "rPr")?.xml;
   return held ? shared(held) : null;
+}
+
+/** The `w:pPr` with its paragraph mark wearing what this run's `w:rPr` says, null for a plain one */
+export function withMarkRunProps(
+  pPr: string | null,
+  rPr: string | null
+): string | null {
+  const props = parseProps(pPr ?? "<w:pPr/>");
+  if (props === null) return pPr;
+  const held = propsChild(props.children, "rPr")?.xml ?? null;
+  const next = rPr === null ? null : shared(rPr);
+  return held === next
+    ? pPr
+    : renderProps(setChild(props, "rPr", next)) || null;
 }
 
 /** The wrappers whose look this node wears rather than one of its own: a link, a placeholder's control */

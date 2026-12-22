@@ -22,6 +22,7 @@ import { activeFontSize } from "../commands/formatting/reading";
 import { isBoldActive } from "../commands/formattingCommands";
 import { createEditorView, editorStateForSession } from "../createEditor";
 import { insertPlainText, insertPlainTextAt } from "../plainText";
+import { docxKeymap } from "./keymap";
 
 const LOOK = '<w:b/><w:color w:val="FF0000"/><w:sz w:val="28"/>';
 
@@ -265,6 +266,10 @@ describe("a caret behind what wears a look that is not the text's", () => {
     const { state, session } = atLineEnd(written("line", LINE) + content);
     expect(documentXmlOf(type(state, ".").doc, session)).toContain(
       written(".", LINE)
+    );
+    const split = runCommand(state, docxKeymap.Enter);
+    expect(split.doc.child(1).attrs.pPr).toBe(
+      `<w:pPr><w:rPr>${LINE}</w:rPr></w:pPr>`
     );
   });
 
