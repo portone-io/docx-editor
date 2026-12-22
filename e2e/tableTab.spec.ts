@@ -4,7 +4,7 @@
  */
 
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { editorClassNames } from "../src/styles/classNames";
+import { editorAttributes, editorClassNames } from "../src/styles/classNames";
 import {
   caretBox,
   caretInText,
@@ -159,6 +159,22 @@ test("a table in a footnote gets its row in the footnote", async ({ page }) => {
     ["Note first", "Note last"],
     ["typed", ""],
   ]);
+});
+
+test("a table grown from its header row alone breaks across pages", async ({
+  page,
+}) => {
+  await caretInText(page, "Heading last", 5);
+  for (let added = 0; added < 60; added += 1) {
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+  }
+
+  await expect(
+    tableOf(page, "Heading first").locator(
+      `[${editorAttributes.tableRepeatedHeader}]`
+    )
+  ).toHaveCount(1);
 });
 
 test("Shift+Tab in the first cell leaves the paper", async ({ page }) => {

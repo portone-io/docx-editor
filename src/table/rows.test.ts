@@ -488,3 +488,65 @@ describe("buildDeleteRowTransaction", () => {
     ).toBeNull();
   });
 });
+
+/** The heading rows a page repeats are the run the table opens with (ECMA-376 Part 1 §17.4.49) */
+describe("a row added beside header rows", () => {
+  const HEADER = {
+    trPr: "<w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>",
+    format: { cantSplit: true, repeatHeader: true },
+  };
+  const BODY = {
+    trPr: "<w:trPr><w:cantSplit/></w:trPr>",
+    format: { cantSplit: true },
+  };
+
+  const rowAttrs = (state: EditorState) =>
+    rowsOf(firstTable(state.doc).table).map(({ attrs: { trPr, format } }) => ({
+      trPr,
+      format,
+    }));
+
+  it("is a body row below a table's only row", () => {
+    const doc = tableDoc([rowWith(HEADER, cell("Heading"))]);
+    expect(rowAttrs(addRowAfterCellWith(doc, "Heading"))).toEqual([
+      HEADER,
+      BODY,
+    ]);
+  });
+
+  it("is a body row between the header and the body, added from either side", () => {
+    const doc = tableDoc([
+      rowWith(HEADER, cell("Heading")),
+      rowWith(BODY, cell("Body")),
+    ]);
+    const expected = [HEADER, BODY, BODY];
+    expect(rowAttrs(addRowAfterCellWith(doc, "Heading"))).toEqual(expected);
+    expect(rowAttrs(addRowBeforeCellWith(doc, "Body"))).toEqual(expected);
+  });
+
+  it("stays a header row where one follows it, which would stop repeating otherwise", () => {
+    const doc = tableDoc([
+      rowWith(HEADER, cell("Heading")),
+      rowWith(HEADER, cell("Subheading")),
+    ]);
+    const expected = [HEADER, HEADER, HEADER];
+    expect(rowAttrs(addRowAfterCellWith(doc, "Heading"))).toEqual(expected);
+    expect(rowAttrs(addRowBeforeCellWith(doc, "Heading"))).toEqual(expected);
+  });
+
+  it("carries no row properties where the flag was all there was", () => {
+    const doc = tableDoc([
+      rowWith(
+        {
+          trPr: "<w:trPr><w:tblHeader/></w:trPr>",
+          format: { repeatHeader: true },
+        },
+        cell("Heading")
+      ),
+    ]);
+    expect(rowAttrs(addRowAfterCellWith(doc, "Heading"))[1]).toEqual({
+      trPr: null,
+      format: {},
+    });
+  });
+});

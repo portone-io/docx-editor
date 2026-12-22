@@ -24,7 +24,7 @@ Every structural command is a `TableCommand`, `(state, dispatch?) => boolean`.
 
 | Command | What it does |
 | --- | --- |
-| `addRowBefore`, `addRowAfter` | Adds a row above or below the current one. |
+| `addRowBefore`, `addRowAfter` | Adds a row above or below the current one. A row added below the header rows is a body row. |
 | `addColumnBefore`, `addColumnAfter` | Adds a column to the left or right of the current one. |
 | `deleteRow`, `deleteColumn` | Removes the current row or column. |
 | `deleteTable` | Removes the whole table. |

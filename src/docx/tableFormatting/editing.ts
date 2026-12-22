@@ -424,3 +424,13 @@ export function editRowHeight(
   const format = parsed ? readRowFormat(parsed) : null;
   return format ? { trPr: rendered, format } : null;
 }
+
+/**
+ * Takes `w:tblHeader` out of the row's properties, so that no page repeats the row. Null where
+ * nothing is left to write down.
+ */
+export function withoutRepeatedHeader(trPr: string): string | null {
+  const props = parseProps(trPr);
+  if (!props) return trPr;
+  return renderProps(setChild(props, "tblHeader", null)) || null;
+}
