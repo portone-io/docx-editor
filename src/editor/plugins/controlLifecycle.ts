@@ -32,32 +32,72 @@ interface Range {
   to: number;
 }
 
+/** A stretch of the new document a step rewrote, and what stood there in the one it was given */
+interface Rewrite extends Range {
+  before: Range & { doc: PMNode };
+}
+
 /**
  * The stretches of the new document these transactions rewrote.
  *
  * Each step's own map names them in the document that step made, so what follows it is mapped over
  * them to bring every stretch into the coordinates of the document that came out at the end.
  */
-function rewritten(transactions: readonly Transaction[]): Range[] {
+function rewritten(transactions: readonly Transaction[]): Rewrite[] {
   const whole = new Mapping();
   for (const transaction of transactions)
     whole.appendMapping(transaction.mapping);
-  const ranges: Range[] = [];
+  const rewrites: Rewrite[] = [];
   let index = 0;
   for (const transaction of transactions) {
-    for (const map of transaction.mapping.maps) {
+    transaction.mapping.maps.forEach((map, step) => {
       const rest = whole.slice(index + 1);
-      map.forEach((_from, _to, start, end) => {
-        ranges.push({ from: rest.map(start, -1), to: rest.map(end, 1) });
+      const doc = transaction.docs[step] ?? transaction.doc;
+      map.forEach((from, to, start, end) => {
+        rewrites.push({
+          from: rest.map(start, -1),
+          to: rest.map(end, 1),
+          before: { from, to, doc },
+        });
       });
       index += 1;
-    }
+    });
   }
-  return ranges;
+  return rewrites;
 }
 
-function edited(ranges: readonly Range[], from: number, to: number): boolean {
-  return ranges.some((range) => range.from <= to && range.to >= from);
+/**
+ * Whether a rewrite changed what stands between these two ends of a control's contents.
+ *
+ * What was put in is read where it ended up, which at an edge may be either side of it. What was
+ * taken out from an edge leaves nothing there to read, so `tookOut` answers for a stretch that
+ * only touches one.
+ */
+function edited(
+  rewrites: readonly Rewrite[],
+  { from, to }: Range,
+  tookOut: (rewrite: Rewrite) => boolean
+): boolean {
+  return rewrites.some(
+    (rewrite) =>
+      (rewrite.from < to && rewrite.to > from) ||
+      (rewrite.from <= to && rewrite.to >= from && tookOut(rewrite))
+  );
+}
+
+/**
+ * Whether a stretch meeting the edge of a container's contents did more than rewrite the container's
+ * own attributes, which puts one token in the place of one and leaves what stands inside alone.
+ */
+function pastOwnToken({ from, to, before }: Rewrite): boolean {
+  return !(to - from === 1 && before.to - before.from === 1);
+}
+
+/** Whether the control this mark stands for held some of what was there, or stood on both sides of it */
+function heldBy(mark: Mark, { doc, from, to }: Rewrite["before"]): boolean {
+  return from < to
+    ? doc.rangeHasMark(from, to, mark)
+    : mark.isInSet(doc.resolve(from).marks());
 }
 
 /** The opening XML with the placeholder flag taken out. null where it cannot be rewritten */
@@ -140,14 +180,19 @@ function settleMark(
   );
 }
 
-function settleDocument(tr: Transaction, doc: PMNode, ranges: Range[]): void {
+function settleDocument(
+  tr: Transaction,
+  doc: PMNode,
+  rewrites: Rewrite[]
+): void {
   doc.descendants((node, pos) => {
     // A carrier with no content has no interior an edit could reach - the two ends `edited` is
     // asked about would come out inverted - so neither property acts
     const names = node.content.size > 0 ? controlAttrsOf(node) : null;
     if (names) {
       const container = controlFactsOf(names, node.attrs);
-      if (acts(container) && edited(ranges, pos + 1, pos + node.nodeSize - 1)) {
+      const contents = { from: pos + 1, to: pos + node.nodeSize - 1 };
+      if (acts(container) && edited(rewrites, contents, pastOwnToken)) {
         settleContainer(tr, node, pos, names, container);
       }
     }
@@ -155,7 +200,9 @@ function settleDocument(tr: Transaction, doc: PMNode, ranges: Range[]): void {
     for (const span of controlSpans({ node, start: pos + 1 })) {
       const inline = controlFactsOf(OWN_CONTROL_ATTRS, span.mark.attrs);
       if (!acts(inline)) continue;
-      if (edited(ranges, span.from, span.to)) settleMark(tr, span, inline);
+      if (edited(rewrites, span, ({ before }) => heldBy(span.mark, before))) {
+        settleMark(tr, span, inline);
+      }
     }
     return false;
   });

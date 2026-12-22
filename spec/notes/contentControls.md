@@ -138,6 +138,16 @@ Everything else a `w:sdtPr` carries rides back out inside the prefix. These two 
 Both are read in `docx/sdt` beside the locks, so the block, the inline mark and a wrapped cell hear the same thing.
 `editor/plugins/controlLifecycle` appends the wrapper change to the edit that caused it, so one undo takes the edit and the wrapper back together, and it runs over a side story as well, so a control inside a footnote settles as one in the body does.
 
+An edit is inside a control when what the control holds changed: something was put into it, taken out of it, or replaced.
+An inline control has no position between its edge and the text beside it, so where the caret stood does not settle that:
+
+- What was written at the edge counts where it ended up in the control ([Writing over what an inline control holds](#writing-over-what-an-inline-control-holds)), and not where it landed beside it.
+- What was deleted at the edge counts where the control held it, so taking its last letter does and taking the letter after it does not.
+- Splitting or joining paragraphs at the edge, or formatting the paragraph an inline control stands in, leaves both properties alone.
+- A block control counts a change to the paragraphs it holds, their formatting included.
+  Character formatting counts for no control, and neither does a rewrite of a wrapped cell's or row's own attributes, which adding a column beside the cell brings about in rescaling the widths.
+  Shading a cell therefore leaves the control around that cell alone, and still counts for a block or row control the cell stands in.
+
 Two silences are settled here.
 A control that carries `w:temporary` and a lock against deletion (§17.5.2.23) keeps its wrapper: the lock states that it may not be removed and nothing says which of the two gives way, so the lock wins, the way every silence in this note is settled.
 The lock speaks about removing the control and about nothing else, so such a control still drops `w:showingPlcHdr`.
