@@ -52,6 +52,7 @@ They go back in at the edge of what was taken, as does a bookmark's marker whose
 
 `schema/keptMarkers` settles all of this in the transaction that took the text, so one undo takes both back and no state holds half a pair.
 An edit is still refused where a marker that must go back in has no simple place to go: one standing between two paragraphs, one a table carries in its attributes, one in a cell under a vertical merge, and one inside an inline content control, unless its bookmark stays around another control in there.
+Even that one is refused where the inner control stands at one edge of an outer control that holds more, or the outer control is temporary.
 A merge or a deleted column that would leave a row without a cell is refused where that row carries a marker beside its cells or after it, even both ends of one bookmark: a merge moves the text of the row up rather than deleting it, so the bookmark may not go with the row ([Table cell layout](./tableCellLayout.md#rows-an-edit-leaves-without-a-cell)).
 For the same reason a merge is refused where it would take any other marker away, such as one beside a cell merged into the one before it, unless both ends of its range stand in cells hidden under a vertical merge.
 A bookmark whose text a merge moves goes with that text, or reaches from it to the end that stood outside the merged cells.

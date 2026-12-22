@@ -14,6 +14,7 @@ import type {
   CompositionCounts,
   InlineControlReport,
   SelectionReport,
+  ShownReport,
 } from "../harness/api";
 
 export type { BlockReport, CaretBox, CompositionCounts, InlineControlReport };
@@ -135,6 +136,10 @@ export function caretBox(page: Page): Promise<CaretBox> {
 
 export function selection(page: Page): Promise<SelectionReport> {
   return page.evaluate(() => window.docxHarness.selection());
+}
+
+export function shown(page: Page): Promise<ShownReport> {
+  return page.evaluate(() => window.docxHarness.shown());
 }
 
 export function lockedText(page: Page): Promise<string> {

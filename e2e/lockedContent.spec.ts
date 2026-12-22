@@ -14,11 +14,9 @@
  * it, so before the guard `view.composing` stayed true for as long as the caret was not moved, and
  * everything the editor holds back for the length of a composition stayed held back.
  *
- * A marker is refused from the same list (`src/schema/guards.ts`), but it is reached by a step a
- * command builds rather than by a composition: a marker draws nothing, so the browser rewrites the
- * text around it and leaves it standing, and what the editor reads back out of the DOM never
- * covers it. So the marker is put to a composition to show that typing in a bookmarked paragraph
- * is not refused, and to a keystroke that does build a step across it to show that the deletion is.
+ * A bookmark marker is guarded as well, but it draws nothing, so an edit that takes part of the
+ * bookmark's text is not turned down for it. The bookmark stays on what is left
+ * (`./bookmarks.spec.ts`).
  */
 
 import { expect, test } from "@playwright/test";
@@ -135,19 +133,18 @@ test("a bookmark marker stands through a composition over it", async ({
   await commitComposition(cdp, "日本");
   await settle(page);
 
-  // The browser rewrites the text it can see and steps over the marker, which draws nothing, so
-  // the composition lands and the guard has nothing to refuse. What matters is that it stays that
-  // way: a composition answered as reaching the marker would refuse every word typed into a
-  // bookmarked paragraph.
+  // Refusing a composition that reaches the marker would refuse every word composed over a
+  // bookmarked heading
   const after = (await blocks(page))[heading.index]?.docText ?? "";
   expect(markersIn(after)).toBe(markersIn(heading.docText));
   expect(after).toContain("日本");
   expect(await composing(page)).toBe(false);
 });
 
-test("a deletion across a bookmark marker is refused", async ({ page }) => {
+test("a deletion across a bookmark marker takes the text and leaves the bookmark on the rest", async ({
+  page,
+}) => {
   await openHarness(page, "kitchen-sink");
-  const original = await docText(page);
   const heading = bookmarkedHeading(await blocks(page));
   await selectText(page, heading.index, 0, ACROSS_MARKER);
 
@@ -156,9 +153,7 @@ test("a deletion across a bookmark marker is refused", async ({ page }) => {
   await settle(page);
 
   const after = (await blocks(page))[heading.index];
-  expect(after?.docText).toBe(heading.docText);
-  expect(await docText(page)).toBe(original);
-
-  // And the screen shows what the document holds rather than what the browser did to it
-  expect(after?.domText).toBe(heading.domText);
+  const taken = BOOKMARKED_HEADING.slice(0, ACROSS_MARKER - MARKER.length);
+  expect(after?.docText).toBe(heading.docText.replace(taken, ""));
+  expect(after?.domText).toBe(heading.domText.replace(taken, ""));
 });

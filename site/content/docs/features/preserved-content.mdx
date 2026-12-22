@@ -20,12 +20,23 @@ character styles are [displayed](/docs/features/text-and-paragraphs#text-formatt
 
 ## Bookmarks and ranges
 
-Bookmark ranges, permission ranges, and the markers of a moved passage are kept at their positions,
-invisible and impossible to remove.
-A selection that runs across one of the markers cannot be replaced, so typing or deleting over it
-leaves the text as it stands; move the selection clear of the marker to edit around it.
-Markers between a table's rows or cells also decide which
-[table edits](/docs/features/tables#limitations) are available.
+Bookmark ranges, permission ranges, and the markers of a moved passage are kept in the file and are
+not shown.
+Text that holds one is edited like any other text.
+
+A bookmark goes with its text, as in Word: deleting or typing over all of the text deletes the
+bookmark, and [cutting and pasting](/docs/features/clipboard#within-the-same-document) or dragging
+the text moves it.
+A bookmark that loses only part of its text stays on the rest.
+A bookmark around a [content control](#content-controls) stays when the control is filled in or emptied.
+Links and cross-references to a deleted bookmark lead nowhere.
+Permission ranges and the markers of a moved passage stay in the file when their text is deleted.
+
+A selection that takes in only one end of a range cannot be replaced or deleted when that end stands
+between two paragraphs or inside an inline content control.
+A placeholder that holds only one end of a range cannot be deleted.
+A bookmark that ends in locked content stays when its text is deleted.
+Markers in a table also decide which [table edits](/docs/features/tables#limitations) are available.
 
 ## Fields
 

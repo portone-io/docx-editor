@@ -52,7 +52,11 @@ A table is shown as a placeholder when its rows cannot be read.
 A row wrapped in a content control is read, and the control is kept around that row.
 A row wrapped in custom XML or in a tracked change, and a content control holding more than one row, still make the table a placeholder.
 Other markers between rows or cells are kept, and the table stays editable.
-Deleting a row or column, or merging whole rows, is unavailable when it would remove such a marker, or only one end of a bookmark that starts or ends in a cell under a vertical merge; splitting that merge is unavailable too.
+Deleting a row, a column, or the table deletes the bookmarks it holds whole.
+It is unavailable when it would remove only one end of a range that stands between rows or cells, or in a cell under a vertical merge; splitting that merge is unavailable too.
+Merging cells or deleting a column is unavailable when it would leave a row without cells and a marker stands beside the cells of that row or right after it.
+Merging cells keeps the bookmarks on their text, and is unavailable when it would remove one from text that stays.
+A bookmark that both starts and ends in cells under a vertical merge goes when those cells do.
 
 Tab adds no row where a lock keeps the table from taking one, or where the last cell itself is locked; the caret stays where it is.
 

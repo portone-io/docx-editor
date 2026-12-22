@@ -37,6 +37,14 @@ of an opening tag.
 Anything else is dropped the next time the editor reads the page back, and the paragraph, run,
 control, or link loses what the attr held.
 
+The editor deletes or puts back the
+[bookmark markers](/docs/features/preserved-content#bookmarks-and-ranges) an edit touched by adding
+steps to the edit's own transaction, after any `filterTransaction` of yours has run.
+A `filterTransaction`, and code that reads `tr.steps` or `tr.doc` before `state.apply(tr)`, sees the
+edit without those steps; read them after `apply`, or in `appendTransaction`.
+Undo stops at an edit that took part of a bookmark's text if a transaction with `addToHistory: false`
+has deleted the rest since, so leave such a deletion in the history.
+
 ## What a plugin may rely on
 
 The supported plugin surface is the node and mark names of `docxSchema`, `srcId`, the `format`
