@@ -77,10 +77,15 @@ function openFootnote(
 /** The key `Mod` stands for here, read the way the keymap reads it */
 const MOD = /Mac/.test(navigator.platform) ? "metaKey" : "ctrlKey";
 
-function pressed(view: EditorView, key: string, mod = true): boolean {
+function pressed(
+  view: EditorView,
+  key: string,
+  { mod = true, shift = false } = {}
+): boolean {
   const event = new KeyboardEvent("keydown", {
     key,
     [MOD]: mod,
+    shiftKey: shift,
     bubbles: true,
     cancelable: true,
   });
@@ -120,6 +125,15 @@ describe("the view one story is edited in", () => {
       "Footnote body\nSecond line"
     );
     expect(storyText(story.view.state.doc)).toBe("Footnote body\nSecond line");
+  });
+
+  it("never undoes on the redo key, whose letter Caps Lock leaves lowercase", () => {
+    const main = mainView();
+    const story = openFootnote(main);
+    story.view.dispatch(story.view.state.tr.insertText("!", 2));
+
+    expect(pressed(story.view, "z", { shift: true })).toBe(true);
+    expect(storyText(footnoteIn(main.state.doc))).toContain("!");
   });
 
   it("keeps an open composition when the main story says the same thing", () => {

@@ -135,11 +135,20 @@ const preserveTableFollowingParagraph: Command = (state) => {
   );
 };
 
+/**
+ * Takes the key even with nothing left to redo. Under Caps Lock, Shift+Ctrl+Z arrives as a
+ * lowercase `z`, and where its binding answers false the keymap runs the one without Shift: undo.
+ */
+const redoWithShift: Command = (state, dispatch, view) => {
+  redo(state, dispatch, view);
+  return true;
+};
+
 /** The undo and redo keys on their own, so that a view which took editing away can still run them */
 const historyKeymap: Record<string, Command> = {
   "Mod-z": undo,
   "Mod-y": redo,
-  "Shift-Mod-z": redo,
+  "Shift-Mod-z": redoWithShift,
 };
 
 /**

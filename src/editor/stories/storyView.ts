@@ -191,10 +191,16 @@ export function createStoryView({
     return true;
   };
 
+  // Taken even with nothing left to redo, as the document takes its own (`../plugins/keymap`)
+  const redoWithShift: Command = () => {
+    host.redo();
+    return true;
+  };
+
   const keys: Record<string, Command> = {
     "Mod-z": () => host.undo(),
     "Mod-y": () => host.redo(),
-    "Shift-Mod-z": () => host.redo(),
+    "Shift-Mod-z": redoWithShift,
     Escape: leaveStory,
   };
 
