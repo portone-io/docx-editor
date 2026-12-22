@@ -11,6 +11,7 @@ import {
   selectedRect,
   TableMap,
 } from "prosemirror-tables";
+import { resizeContinuedCells } from "../docx/continuedCells";
 import {
   spanCount,
   type TableWidth,
@@ -19,6 +20,7 @@ import {
   widthNumber,
   withWidthNumber,
 } from "../model/format";
+import { type ContinuedCell, toContinuedCells } from "../schema/continuedCells";
 import {
   controlAttrs,
   controlFactsOf,
@@ -128,6 +130,30 @@ function mergedCellWidth(rect: TableRect, source: PMNode): TableWidth | null {
   return spanned === null ? reference : withWidthNumber(reference, spanned);
 }
 
+/**
+ * The cells a merge that now covers more columns continues in, on the rows the top-left cell already
+ * covered. They widen as it does, and keep everything else, as it keeps its own formatting; the
+ * rows new to the merge have none and are written from the top-left cell.
+ */
+function widenedContinuedCells(
+  rect: TableRect,
+  source: PMNode
+): readonly ContinuedCell[] | null {
+  const continued = toContinuedCells(source.attrs.continuedCells);
+  if (continued.length === 0) return null;
+  if (rect.right - rect.left === spanCount(source.attrs.colspan)) {
+    return continued;
+  }
+  const gridCols = tableGridCols(rect.table);
+  const merged = mergedCellWidth(rect, source);
+  return resizeContinuedCells(continued, (width) => {
+    const spanned = gridSpanWidth(gridCols, rect.left, rect.right, width.type);
+    return spanned === null
+      ? (merged ?? width)
+      : withWidthNumber(width, spanned);
+  });
+}
+
 function writeMergedFormat(
   tr: Transaction,
   rect: TableRect,
@@ -146,6 +172,7 @@ function writeMergedFormat(
       { tcW: mergedCellWidth(rect, source) },
       "before"
     ),
+    continuedCells: widenedContinuedCells(rect, source),
   });
 }
 

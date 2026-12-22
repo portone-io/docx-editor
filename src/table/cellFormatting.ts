@@ -11,6 +11,7 @@
 import type { Node as PMNode } from "prosemirror-model";
 import type { EditorState, Transaction } from "prosemirror-state";
 import { isInTable as pmIsInTable, selectedRect } from "prosemirror-tables";
+import { editContinuedCells } from "../docx/continuedCells";
 import {
   ALL_CELL_SIDES,
   type CellFormatEdit,
@@ -23,6 +24,7 @@ import {
   NO_FILL,
   toCellFormat,
 } from "../model/format";
+import { toContinuedCells } from "../schema/continuedCells";
 import { editShut, guardedCommand } from "../schema/guards";
 import type { TableCommand } from "./commands";
 import type { NodeAttrs, TableRect } from "./format";
@@ -69,6 +71,8 @@ interface CellChange {
 
 /**
  * The new attributes of every selected cell the job changes something in.
+ * A merged cell takes the job on every row it covers, the cells it continues in included: another
+ * program draws the lower part of the merge from what those say.
  * Only attributes change, so no cell ever moves and the positions stay good for the whole
  * transaction.
  */
@@ -83,15 +87,19 @@ function planChanges(
   for (const pos of rect.map.cellsInRect(rect)) {
     const cell = rect.table.nodeAt(pos);
     if (!cell) continue;
-    const next = editCellProps(
-      text(cell.attrs.tcPr),
-      edit(rect, pos),
-      cellDefaultsAt(rect.map, pos, sources)
-    );
-    if (!next) continue;
+    const job = edit(rect, pos);
+    const defaults = cellDefaultsAt(rect.map, pos, sources);
+    const next = editCellProps(text(cell.attrs.tcPr), job, defaults);
+    const continued = toContinuedCells(cell.attrs.continuedCells);
+    const nextContinued = editContinuedCells(continued, job, defaults);
+    if (!next && nextContinued === continued) continue;
     changes.push({
       pos,
-      attrs: { ...cell.attrs, tcPr: next.tcPr, format: next.format },
+      attrs: {
+        ...cell.attrs,
+        ...(next && { tcPr: next.tcPr, format: next.format }),
+        ...(nextContinued !== continued && { continuedCells: nextContinued }),
+      },
     });
   }
   return changes;

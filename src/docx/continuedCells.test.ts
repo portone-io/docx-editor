@@ -12,6 +12,7 @@ import type { EditorView } from "prosemirror-view";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   documentXmlOf,
+  LETTER_GEOMETRY,
   makeDeclaredDocx,
   makeDocx,
   makeNotesDocx,
@@ -33,14 +34,17 @@ import {
 } from "../editor/createEditor";
 import { storyKey, storyNodeOf } from "../schema/stories";
 import {
+  addColumnAfter,
   addRowAfter,
   addRowBefore,
   deleteColumn,
   deleteRow,
   mergeCells,
   setCellBackground,
+  setCellPadding,
   splitCell,
 } from "../table";
+import { buildResizeColumnTransaction } from "../table/resize";
 import { onlyCommentsChangedBy } from "./commentOnlyChange";
 import { compareDocx } from "./compareDocx";
 import { exportDocx } from "./exportDocx";
@@ -184,6 +188,34 @@ describe("a cell that continues a vertical merge", () => {
     expect(count(xml, FIRST)).toBe(1);
     expect(count(xml, LAST)).toBe(1);
     expect(xml.indexOf(FIRST)).toBeLessThan(xml.indexOf(LAST));
+  });
+
+  it("follows the width of its column and keeps everything else", () => {
+    const { state, session } = open();
+    const tr = buildResizeColumnTransaction(
+      state,
+      { tablePos: 0, col: 0, width: 1500 },
+      LETTER_GEOMETRY
+    );
+    if (!tr) throw new Error("the width did not change");
+    const written = mergedColumn(documentXmlOf(state.apply(tr).doc, session));
+    expect(written[1]).toBe(
+      FIRST.replace(
+        '<w:tcW w:type="dxa" w:w="1000"/>',
+        '<w:tcW w:w="1500" w:type="dxa"/>'
+      )
+    );
+  });
+
+  it("gives up only width to a column added beside it", () => {
+    const { state, session } = open();
+    const added = run(state, "c1", addColumnAfter);
+    const written = mergedColumn(documentXmlOf(added.doc, session));
+    const narrowed = /<w:tcW w:w="(\d+)" w:type="dxa"\/>/.exec(written[1]);
+    expect(Number(narrowed?.[1])).toBeLessThan(1000);
+    expect(written[1].replace(narrowed?.[0] ?? "", "")).toBe(
+      FIRST.replace('<w:tcW w:type="dxa" w:w="1000"/>', "")
+    );
   });
 
   it("comes back with an undo and goes out the same after a redo", () => {
@@ -382,12 +414,53 @@ describe("an edit to the merge itself", () => {
     expect(written[2]).toContain('w:color="FF0000"');
   });
 
+  it("widens the kept cells when the merge takes in another column", () => {
+    const { state, session } = open();
+    const merged = runCommand(selectCells(state, "merged", "b3"), mergeCells);
+    const written = mergedColumn(documentXmlOf(merged.doc, session));
+    expect(written[1]).toBe(
+      FIRST.replace(
+        '<w:tcW w:type="dxa" w:w="1000"/>',
+        '<w:tcW w:w="2000" w:type="dxa"/><w:gridSpan w:val="2"/>'
+      )
+    );
+    expect(written[2]).toContain('<w:gridSpan w:val="2"/>');
+  });
+
   it("keeps the kept cells when the merge takes in another row", () => {
     const { state, session } = open();
     const merged = runCommand(selectCells(state, "merged", "a4"), mergeCells);
     const written = mergedColumn(documentXmlOf(merged.doc, session));
     expect(written.slice(1, 3)).toEqual([FIRST, LAST]);
     expect(written[3]).toContain("<w:vMerge/>");
+  });
+
+  it("formats the kept cells along with the merged one, leaving the rest of each alone", () => {
+    const { state, session } = open();
+    const filled = run(state, "merged", setCellBackground("ABCDEF"));
+    const written = mergedColumn(documentXmlOf(filled.doc, session));
+    expect(written[1]).toBe(FIRST.replace("0000FF", "ABCDEF"));
+    expect(written[2]).toContain('w:fill="ABCDEF"');
+    expect(written[2]).toContain('w:color="FF0000"');
+  });
+
+  it("applies a format the merged cell already has to a kept cell that has another", () => {
+    const { state, session } = open();
+    const filled = run(state, "merged", setCellBackground("FFFF00"));
+    const written = mergedColumn(documentXmlOf(filled.doc, session));
+    expect(written[1]).toBe(FIRST.replace("0000FF", "FFFF00"));
+  });
+
+  it("replaces the padding a kept cell had of its own", () => {
+    const { state, session } = open();
+    const padded = run(
+      state,
+      "merged",
+      setCellPadding({ top: 10, right: 20, bottom: 30, left: 50 })
+    );
+    const written = mergedColumn(documentXmlOf(padded.doc, session));
+    expect(written[1]).not.toContain('w:w="40"');
+    expect(written[1]).toContain('w:fill="0000FF"');
   });
 });
 
