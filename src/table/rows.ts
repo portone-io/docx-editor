@@ -26,6 +26,7 @@ import {
   bodyRowAttrs,
   colwidthOf,
   inheritCellAttrs,
+  inheritCellParagraph,
   inheritRowAttrs,
   type NodeAttrs,
   type TableGridMap,
@@ -65,14 +66,15 @@ function growRowspan(tr: Transaction, rect: TableRect, index: number): number {
 
 /**
  * Creates an empty cell that inherits only the formatting of the cell at the same
- * position in the reference row.
+ * position in the reference row, and of its paragraph where `withParagraph` says so.
  * A horizontal merge is reproduced as one cell carrying a span, not as several
  * individual cells.
  */
 function inheritedCell(
   rect: TableRect,
   index: number,
-  referenceRowOffset: number
+  referenceRowOffset: number,
+  withParagraph: boolean
 ): { node: PMNode | null; colspan: number } {
   const { map, table } = rect;
   const referencePos = map.map[index + referenceRowOffset * map.width];
@@ -91,7 +93,9 @@ function inheritedCell(
         colwidth: colwidthOf(referenceCell),
       })
     : null;
-  return { node: type.createAndFill(attrs), colspan };
+  const paragraph =
+    referenceCell && withParagraph ? inheritCellParagraph(referenceCell) : null;
+  return { node: type.createAndFill(attrs, paragraph), colspan };
 }
 
 /**
@@ -149,6 +153,11 @@ function insertRowWithFormat(
   const referenceRowOffset = referenceOffset(table, row);
   const referenceRow =
     table.childCount > 0 ? table.child(row + referenceRowOffset) : null;
+  const rowAttrs = insertedRowAttrs(referenceRow, table.maybeChild(row));
+  // A heading's alignment and paragraph style are not wanted in a body row made from it
+  const withParagraphs =
+    repeatsHeader(referenceRow?.attrs.format) ===
+    repeatsHeader(rowAttrs?.format);
 
   // `index` is derived from `col` again on every pass. Because we skip ahead by the
   // merge span, advancing the two separately would put them out of sync.
@@ -159,17 +168,18 @@ function insertRowWithFormat(
       col += growRowspan(tr, rect, index);
       continue;
     }
-    const { node, colspan } = inheritedCell(rect, index, referenceRowOffset);
+    const { node, colspan } = inheritedCell(
+      rect,
+      index,
+      referenceRowOffset,
+      withParagraphs
+    );
     if (node) cells.push(node);
     col += colspan;
   }
 
   const rowType = tableNodeTypes(table.type.schema).row;
-  const rowBelow = table.maybeChild(row);
-  tr.insert(
-    rowPos,
-    rowType.create(insertedRowAttrs(referenceRow, rowBelow), cells)
-  );
+  tr.insert(rowPos, rowType.create(rowAttrs, cells));
   return rowPos;
 }
 
