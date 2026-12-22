@@ -166,7 +166,7 @@ export function buildMergeCellsTransaction(
   const tr = captured[0];
   if (!tr || !source) return null;
 
-  joinBareRows(tr, rect.tableStart, rect.map.width);
+  joinBareRows(tr, rect.tableStart, rect.map.width, "merge");
   writeMergedFormat(tr, rect, source);
   return tr;
 }

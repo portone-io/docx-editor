@@ -2,8 +2,8 @@
  * `prosemirror-tables`' `addColumn` gets the grid math right but creates the new cells
  * without any formatting. So only its skeleton is followed here, with inheritance of
  * the reference cell's formatting and an update of the grid column widths added on top.
- * Deletion is left to `deleteColumn`, and only the deleted columns are dropped from the
- * grid.
+ * Deletion is left to `deleteColumn`; only the deleted columns are dropped from the grid, and
+ * the rows left without a cell are taken out.
  *
  * Adding a column leaves the grid total the same as it was before: widening the table
  * by the new column's width would push it past the page.
@@ -20,10 +20,12 @@ import {
   deleteColumn as pmDeleteColumn,
   isInTable as pmIsInTable,
   selectedRect,
+  selectionCell,
   TableMap,
   tableNodeTypes,
 } from "prosemirror-tables";
 import { spanCount, toTableWidth } from "../model/format";
+import { joinBareRows } from "./bareRows";
 import {
   colwidthOf,
   inheritCellAttrs,
@@ -257,10 +259,18 @@ export function buildAddColumnBeforeTransaction(
   return buildAddColumnTransaction(state, (rect) => rect.left);
 }
 
+/** The cell beside the deleted columns in the row the caret stands in, the one to the right first */
+function cellBesideDeleted(state: EditorState, rect: TableRect): number {
+  const { map, left, right, tableStart } = rect;
+  const { top } = map.findCell(selectionCell(state).pos - tableStart);
+  return map.map[top * map.width + (right < map.width ? right : left - 1)];
+}
+
 /**
  * Builds the transaction that deletes the column holding the cursor (or the columns
- * spanned by a multi-column selection).
- * `null` outside a table, or when every column of the table is selected.
+ * spanned by a multi-column selection), and the rows that held no other cell.
+ * `null` outside a table, or when every column of the table is selected. The cursor moves to the
+ * cell beside the deleted ones, since the one it stood in is gone.
  */
 export function buildDeleteColumnTransaction(
   state: EditorState
@@ -269,7 +279,7 @@ export function buildDeleteColumnTransaction(
   const rect: TableRect = selectedRect(state);
   // `deleteColumn` overwrites the rect as it loops, so the values needed are read up
   // front.
-  const { left, right, tableStart } = rect;
+  const { left, right, tableStart, map } = rect;
   const gridCols = tableGridCols(rect.table);
 
   const captured: Transaction[] = [];
@@ -283,5 +293,8 @@ export function buildDeleteColumnTransaction(
       ...gridCols.slice(right),
     ]);
   }
-  return tr;
+  joinBareRows(tr, tableStart, map.width - (right - left), "deletion");
+  const beside = tr.mapping.map(tableStart + cellBesideDeleted(state, rect));
+  tr.setSelection(TextSelection.near(tr.doc.resolve(beside + 1)));
+  return tr.scrollIntoView();
 }

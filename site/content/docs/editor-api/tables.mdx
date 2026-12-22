@@ -26,7 +26,7 @@ Every structural command is a `TableCommand`, `(state, dispatch?) => boolean`.
 | --- | --- |
 | `addRowBefore`, `addRowAfter` | Adds a row above or below the current one. A row added below the header rows is a body row. |
 | `addColumnBefore`, `addColumnAfter` | Adds a column to the left or right of the current one. |
-| `deleteRow`, `deleteColumn` | Removes the current row or column. |
+| `deleteRow`, `deleteColumn` | Removes the current row or column. A row the deleted column leaves with no cell of its own is removed too. |
 | `deleteTable` | Removes the whole table. |
 | `mergeCells` | Merges the selected block into one cell. A row left with no cell of its own, as when whole rows are merged, is removed. |
 | `splitCell` | Splits the merged cell the caret sits in. |

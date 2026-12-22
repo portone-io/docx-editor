@@ -1,7 +1,12 @@
 import type { Node as PMNode } from "prosemirror-model";
 import type { Transaction } from "prosemirror-state";
-import { editRowHeightFloor } from "../docx/tableFormatting";
-import { repeatsHeader, spanCount, toRowFormat } from "../model/format";
+import { editRowHeight, editRowHeightFloor } from "../docx/tableFormatting";
+import {
+  type RowHeight,
+  repeatsHeader,
+  spanCount,
+  toRowFormat,
+} from "../model/format";
 import { bodyRowAttrs, type NodeAttrs } from "./format";
 import { rowPositionAt } from "./rowResize";
 
@@ -42,25 +47,39 @@ function bareRows(table: PMNode, width: number): number[] {
   return covered.flatMap((columns, row) => (columns === width ? [row] : []));
 }
 
-function statedHeightPt(row: PMNode): number {
-  return toRowFormat(row.attrs.format)?.height?.pt ?? 0;
+function heightOf(row: PMNode): RowHeight | undefined {
+  return toRowFormat(row.attrs.format)?.height;
 }
 
+/** What left the rows bare: a merge moves their text up into the cell above, a deletion moves none */
+type BaringEdit = "merge" | "deletion";
+
 /**
- * What the row above carries once the row below has gone into it.
+ * What the row above carries once the row below has gone into it, both heights among it.
  *
- * It takes both heights, as a floor even where they were exact: after a merge the cells' texts
- * stand one above the other, and an exact height would cut them off. It is a header row only
- * where both were, since a header repeats whatever text it holds on every page.
+ * After a merge the texts of both stand one above the other. An exact height would cut them off,
+ * so the height is a floor, and a header row would repeat body text on every page, so the row
+ * stays one only where both were. A deletion gives neither reason, and the row above stays as it
+ * was: a header row, and of an exact height where both were.
  */
-function joinedRowAttrs(above: PMNode, below: PMNode): NodeAttrs {
+function joinedRowAttrs(
+  above: PMNode,
+  below: PMNode,
+  edit: BaringEdit
+): NodeAttrs {
+  const merged = edit === "merge";
   const leavesHeader =
-    repeatsHeader(above.attrs.format) && !repeatsHeader(below.attrs.format);
+    merged &&
+    repeatsHeader(above.attrs.format) &&
+    !repeatsHeader(below.attrs.format);
   const attrs = leavesHeader ? bodyRowAttrs(above.attrs) : above.attrs;
+  const heights = [heightOf(above), heightOf(below)];
+  const exact = !merged && heights.every((height) => height?.rule === "exact");
+  const writeHeight = exact ? editRowHeight : editRowHeightFloor;
   const { trPr } = attrs;
-  const edited = editRowHeightFloor(
+  const edited = writeHeight(
     typeof trPr === "string" ? trPr : null,
-    statedHeightPt(above) + statedHeightPt(below)
+    heights.reduce((sum, height) => sum + (height?.pt ?? 0), 0)
   );
   return edited
     ? { ...attrs, trPr: edited.trPr, format: toRowFormat(edited.format) }
@@ -78,7 +97,8 @@ function joinedRowAttrs(above: PMNode, below: PMNode): NodeAttrs {
 export function joinBareRows(
   tr: Transaction,
   tableStart: number,
-  width: number
+  width: number,
+  edit: BaringEdit
 ): void {
   const tablePos = tableStart - 1;
   const edited = tr.doc.nodeAt(tablePos);
@@ -98,7 +118,7 @@ export function joinBareRows(
     tr.setNodeMarkup(
       rowPositionAt(tablePos, table, row - 1),
       null,
-      joinedRowAttrs(table.child(row - 1), table.child(row))
+      joinedRowAttrs(table.child(row - 1), table.child(row), edit)
     );
   }
 }
