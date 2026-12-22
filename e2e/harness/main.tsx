@@ -34,6 +34,7 @@ import { lockedRowsFixture } from "./lockedRowsFixture";
 import { longTableFixture } from "./longTableFixture";
 import { notesFixture } from "./notesFixture";
 import { tabFixture } from "./tabFixture";
+import { tableTabFixture } from "./tableTabFixture";
 import { twoSectionsFixture } from "./twoSectionsFixture";
 
 const fixtureUrls = import.meta.glob<string>("../../__fixtures__/*.docx", {
@@ -60,6 +61,7 @@ async function loadFixture(name: string): Promise<DocxBytes> {
     name === "two-sections" ||
     name === "inline-controls" ||
     name === "locked-rows" ||
+    name === "table-tab" ||
     name === "empty-runs";
   // The notes document is built over the demo, whose header and footer it keeps
   const fixture =
@@ -72,6 +74,7 @@ async function loadFixture(name: string): Promise<DocxBytes> {
   if (name === "two-sections") return twoSectionsFixture(bytes);
   if (name === "inline-controls") return inlineControlFixture(bytes);
   if (name === "locked-rows") return lockedRowsFixture(bytes);
+  if (name === "table-tab") return tableTabFixture(bytes);
   if (name === "empty-runs") return emptyRunFixture(bytes);
   return bytes;
 }

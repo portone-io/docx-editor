@@ -87,6 +87,7 @@ or a transaction your own code dispatches.
 It is called once per refused edit, so a held key calls it repeatedly; debounce a notice if that
 matters.
 A command reporting `false` dispatches nothing and calls nothing.
+Neither does Tab in the last cell of a table where that cell is locked and the table is not: it adds no row, and the caret stays.
 
 | Field | What it holds |
 | --- | --- |
