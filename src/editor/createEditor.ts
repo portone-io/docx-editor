@@ -4,7 +4,7 @@
 
 import { baseKeymap } from "prosemirror-commands";
 import { dropCursor } from "prosemirror-dropcursor";
-import { history } from "prosemirror-history";
+import { closeHistory, history } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState, type Plugin } from "prosemirror-state";
@@ -58,6 +58,7 @@ import { noteNavigation } from "./plugins/noteNavigation";
 import { noteNumbering } from "./plugins/noteNumbering";
 import { numberingMarkers } from "./plugins/numberingDecorations";
 import { rowResize } from "./plugins/rowResize";
+import { endsStoryStep, storySteps } from "./plugins/storySteps";
 import { tableContextMenu } from "./plugins/tableContextMenu";
 import { textContextMenu } from "./plugins/textContextMenu";
 import { ImageNodeView } from "./views/imageResize";
@@ -138,6 +139,7 @@ export function createEditorState(
       // inside a control win
       caretFormat(),
       history(),
+      storySteps(),
       keymap(docxKeymap),
       historyKeys(),
       keymap(baseKeymap),
@@ -274,6 +276,9 @@ export function createEditorView({
     },
     dispatchTransaction(transaction) {
       const before = view.state;
+      // The history would join a body edit beside a story's reference, which the story's edit
+      // rewrites
+      if (endsStoryStep(transaction, before)) closeHistory(transaction);
       const next = before.apply(transaction);
       view.updateState(next);
       onStateChange(next);
