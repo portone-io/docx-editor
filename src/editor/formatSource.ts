@@ -26,6 +26,7 @@ import {
   OWN_CONTROL_ATTRS,
 } from "../schema/controlAttrs";
 import { isEmptyRun } from "../schema/emptyRuns";
+import { marksAt, marksOver, showsAsCaret } from "../schema/keptMarkers";
 import {
   controlsWrittenInto,
   drawsNothing,
@@ -211,6 +212,8 @@ interface Placeholder {
   /** The innermost control showing it: the mark it is, or the depth of the node carrying it */
   carrier: Mark | number;
   prefix: string | null;
+  /** The run mark it wears */
+  worn: Mark | null;
   /** The run mark of what takes the placeholder's place, null for none */
   heir: Mark | null;
 }
@@ -254,7 +257,8 @@ export function placeholderIn(
   const heir = given
     ? paragraphMarkRun($left, formatting, sharedRunProps(given))
     : ruledRun($left, formatting);
-  return { carrier, prefix: prefixes.at(-1) ?? null, heir };
+  const worn = runOf(first ?? null);
+  return { carrier, prefix: prefixes.at(-1) ?? null, worn, heir };
 }
 
 export function withRun(
@@ -285,7 +289,7 @@ export function heirMarks(
   { $from, from, to }: Selection
 ): readonly Mark[] | null {
   const held = placeholderIn(state.doc, from, to, documentFormatting(state));
-  return held && withRun($from.marks(), held.heir);
+  return held && withRun(marksAt($from), held.heir);
 }
 
 /** The marks plain text put in at this position takes, those stored on a caret standing there first */
@@ -296,7 +300,23 @@ export function marksWrittenAt(
   const { selection, storedMarks } = state;
   const given =
     $pos.pos === selection.from && (storedMarks ?? heirMarks(state, selection));
-  return (
-    (given || ruledMarksAt($pos, documentFormatting(state))) ?? $pos.marks()
-  );
+  if (given) return given;
+  const marks = marksAt($pos);
+  return $pos.parent.type === docxSchema.nodes.paragraph
+    ? withRun(marks, ruledRun($pos, documentFormatting(state)))
+    : marks;
+}
+
+/**
+ * The marks plain text put in over this selection takes, one holding range markers alone being
+ * written at like a caret. null where they are left to ProseMirror (`marksOver`).
+ */
+export function marksWrittenOver(
+  state: EditorState,
+  selection: Selection
+): readonly Mark[] | null {
+  const { $from, $to } = selection;
+  return showsAsCaret($from, $to)
+    ? marksWrittenAt(state, $from)
+    : (heirMarks(state, selection) ?? marksOver($from, $to));
 }

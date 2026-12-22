@@ -708,6 +708,19 @@ describe("Enter in an empty list item", () => {
     expect(twice.selection.$from.parentOffset).toBe(0);
   });
 
+  it("leaves the list from an item holding only a bookmark", () => {
+    const bookmark =
+      '<w:bookmarkStart w:id="1" w:name="b"/><w:bookmarkEnd w:id="1"/>';
+    const marked = emptyItem(0).replace("</w:p>", `${bookmark}</w:p>`);
+    const state = openState(item("One") + marked, threeLevelNumbering());
+    const next = runCommand(
+      select(state, insideEmpty(state, 1)),
+      docxKeymap.Enter
+    );
+
+    expect(listRef(paragraphAt(next.doc, 1))).toBeNull();
+  });
+
   it("an item that has text splits the way any paragraph does", () => {
     const state = openState(item("One"), threeLevelNumbering());
     const next = runCommand(

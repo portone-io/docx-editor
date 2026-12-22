@@ -30,8 +30,9 @@ import {
 } from "prosemirror-state";
 import { isEmptyInlineControl } from "../schema/controlAttrs";
 import { guardedCommand } from "../schema/guards";
+import { isRangeMarker } from "../schema/preservedFragments";
 
-type Direction = -1 | 1;
+export type Direction = -1 | 1;
 
 /** One stretch of the document, as a step covers it */
 interface Reach {
@@ -55,7 +56,8 @@ function beyondEmptyControls(
   for (;;) {
     const $at = doc.resolve(at);
     const sibling = dir < 0 ? $at.nodeBefore : $at.nodeAfter;
-    if (!sibling || !isEmptyInlineControl(sibling)) break;
+    if (!sibling || !(isEmptyInlineControl(sibling) || isRangeMarker(sibling)))
+      break;
     at += dir * sibling.nodeSize;
   }
   return at === pos ? null : at;
@@ -85,7 +87,7 @@ function charSize(text: string, dir: Direction): number {
  * What the key takes from beyond the run: the character there, or the whole of a node that draws
  * as one thing. null where the block ends there and there is nothing beside it to take.
  */
-function reachBeyond(
+export function reachBeyond(
   doc: PMNode,
   beyond: number,
   dir: Direction

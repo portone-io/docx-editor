@@ -6,6 +6,7 @@ import {
 import { toParagraphFormat } from "../../model/format";
 import { docxSchema } from "../../schema";
 import { editShut, selectionIntents } from "../../schema/guards";
+import { marksOver } from "../../schema/keptMarkers";
 
 function isOrdinaryParagraph(state: EditorState): boolean {
   const { $from } = state.selection;
@@ -39,7 +40,7 @@ export const insertTab: Command = (state, dispatch) => {
       state.storedMarks ??
       (selection.empty
         ? selection.$from.marks()
-        : (selection.$from.marksAcross(selection.$to) ?? []));
+        : (marksOver(selection.$from, selection.$to) ?? []));
     const marks = inherited.filter(
       (mark) => mark.type !== docxSchema.marks.tab
     );

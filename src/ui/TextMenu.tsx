@@ -10,7 +10,6 @@ import {
   Scissors,
   Trash2,
 } from "lucide-react";
-import { deleteSelection } from "prosemirror-commands";
 import type { EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { Fragment, type ReactElement, useCallback, useId, useRef } from "react";
@@ -22,6 +21,7 @@ import {
   selectionTouchesLocked,
   unlockSelection,
 } from "../editor/commands/lockCommands";
+import { deleteSelectedText } from "../editor/markerEdits";
 import { openCommentComposer } from "../editor/plugins/commentComposer";
 import {
   closeTextMenu,
@@ -201,7 +201,7 @@ export function TextMenu({
             label: "Delete",
             icon: Trash2,
             enabled: selected && !shut,
-            run: () => run(deleteSelection),
+            run: () => run(deleteSelectedText),
           },
         ]
       : [copy],

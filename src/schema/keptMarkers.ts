@@ -402,9 +402,19 @@ function returning(
   );
 }
 
+/** Whether the marks at this spot are read off a control or a link that text written there stays out of */
+function readsPastEdge($pos: ResolvedPos): boolean {
+  const $beside = besideMarkers($pos);
+  const read = $beside.nodeBefore ?? $beside.nodeAfter;
+  return !!read?.marks.some(
+    (mark) => isWrapperType(mark.type) && !mark.isInSet($beside.marks())
+  );
+}
+
 /**
  * Gives what was written over a stretch opening with a marker the formatting of the text it
- * replaced, where it took the marker's instead. A paste brings its own.
+ * replaced, where it took the marker's instead. A paste brings its own, and so does what was written
+ * at a caret beside a control or a link, whose look is not the text's.
  */
 function restyleWritten(tr: Transform, onto: Transform): void {
   tr.steps.forEach((step, index) => {
@@ -414,6 +424,7 @@ function restyleWritten(tr: Transform, onto: Transform): void {
     if (!written?.isInline || slice.content.childCount !== 1) return;
     const $from = tr.docs[index].resolve(step.from);
     const $to = tr.docs[index].resolve(step.to);
+    if (showsAsCaret($from, $to) && readsPastEdge($from)) return;
     const given = $from.marksAcross($to) ?? Mark.none;
     const meant = marksOver($from, $to) ?? Mark.none;
     if (Mark.sameSet(given, meant) || !Mark.sameSet(given, written.marks)) {

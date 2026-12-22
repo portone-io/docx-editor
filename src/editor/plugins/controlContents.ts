@@ -314,11 +314,16 @@ function stepFill(
   | (Pick<Written, "controls" | "first"> & Pick<Fill, "runs" | "run" | "worn">)
   | null {
   const { from, to } = insertion;
-  if (from < to) {
+  if (!showsAsCaret(doc.resolve(from), doc.resolve(to))) {
     const held = placeholderIn(doc, from, to, formatting);
-    const worn = runOf(doc.nodeAt(from));
     return (
-      held && { runs: null, run: held.heir, worn, controls: [], first: null }
+      held && {
+        runs: null,
+        run: held.heir,
+        worn: held.worn,
+        controls: [],
+        first: null,
+      }
     );
   }
   if (!writesText(insertion.slice)) return null;

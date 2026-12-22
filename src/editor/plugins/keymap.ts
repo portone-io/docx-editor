@@ -2,7 +2,14 @@
  * Keys not handled here are taken by ProseMirror's base keymap.
  */
 
-import { chainCommands } from "prosemirror-commands";
+import {
+  baseKeymap,
+  chainCommands,
+  joinBackward,
+  joinForward,
+  selectNodeBackward,
+  selectNodeForward,
+} from "prosemirror-commands";
 import { undoInputRule } from "prosemirror-inputrules";
 import { keydownHandler } from "prosemirror-keymap";
 import type { Attrs, Node as PMNode } from "prosemirror-model";
@@ -44,6 +51,11 @@ import {
   deleteBeyondEmptyControlsAfter,
   deleteBeyondEmptyControlsBefore,
 } from "../inlineControlEdits";
+import {
+  atHiddenEdge,
+  deletedSelection,
+  deletePastMarkers,
+} from "../markerEdits";
 import { paragraphPPr } from "../paragraphEdits";
 import { openLinkPanel } from "./linkPanel";
 
@@ -122,9 +134,8 @@ const splitParagraph: Command = (state, dispatch) => {
     return false;
   }
 
-  const tr = state.tr;
-  if (!state.selection.empty) tr.deleteSelection();
-  const at = tr.mapping.map(state.selection.$from.pos);
+  const tr = state.selection.empty ? state.tr : deletedSelection(state);
+  const at = tr.selection.from;
   const $at = tr.doc.resolve(at);
   const parent = $at.parent;
   if (parent.type !== docxSchema.nodes.paragraph) return false;
@@ -197,6 +208,55 @@ const preserveTableFollowingParagraph: Command = (state) => {
 };
 
 /**
+ * A control holding nothing is never taken away by the key - between blocks the caret passes to the
+ * line beyond it, inside a paragraph the key passes over it and takes what stands beyond instead -
+ * a control holding one empty paragraph goes whole rather than being opened up, and the empty
+ * paragraph after a table keeps adjacent tables separate without changing imported documents.
+ */
+const backspaceOverControls = chainCommands(
+  skipEmptyBlockControlBefore,
+  deleteBeyondEmptyControlsBefore,
+  removeEmptyBlockControl,
+  preserveTableFollowingParagraph
+);
+
+const deleteOverControls = chainCommands(
+  skipEmptyBlockControlAfter,
+  deleteBeyondEmptyControlsAfter,
+  removeEmptyBlockControl
+);
+
+/** The same key with invisible range markers beside the caret, the base keymap's part included */
+const backspacePastMarkers = deletePastMarkers(
+  -1,
+  chainCommands(backspaceOverControls, joinBackward, selectNodeBackward)
+);
+
+const deleteAheadPastMarkers = deletePastMarkers(
+  1,
+  chainCommands(deleteOverControls, joinForward, selectNodeForward)
+);
+
+/**
+ * The other keys the base keymap joins two paragraphs with, by the modifiers held. Away from the
+ * edge of a paragraph the ones taking a word or a line are the browser's, which passes a marker.
+ */
+const deletionKeysPastMarkers: Record<string, Command> = Object.fromEntries(
+  Object.entries(baseKeymap).flatMap(([key, command]) => {
+    const dir =
+      command === baseKeymap.Backspace
+        ? -1
+        : command === baseKeymap.Delete
+          ? 1
+          : null;
+    if (dir === null || key === "Backspace" || key === "Delete") return [];
+    const pastMarkers = dir < 0 ? backspacePastMarkers : deleteAheadPastMarkers;
+    const takesMore = /Mod|Alt/.test(key);
+    return [[key, takesMore ? atHiddenEdge(dir, pastMarkers) : pastMarkers]];
+  })
+);
+
+/**
  * Takes the key even with nothing left to redo. Under Caps Lock, Shift+Ctrl+Z arrives as a
  * lowercase `z`, and where its binding answers false the keymap runs the one without Shift: undo.
  */
@@ -263,23 +323,14 @@ export const docxKeymap: Record<string, Command> = {
   "Mod-Enter": insertPageBreak,
   // `undoInputRule` comes first because it answers false unless the last transaction was an input
   // rule, and the commands after it report the key handled wherever a control stands beside the
-  // caret. Then: a control holding nothing is never taken away by the key - between blocks the
-  // caret passes to the line beyond it, inside a paragraph the key passes over it and takes what
-  // stands beyond instead - a control holding one empty paragraph goes whole rather than being
-  // opened up, and the empty paragraph after a table keeps adjacent tables separate without
-  // changing imported documents.
+  // caret
   Backspace: chainCommands(
     undoInputRule,
-    skipEmptyBlockControlBefore,
-    deleteBeyondEmptyControlsBefore,
-    removeEmptyBlockControl,
-    preserveTableFollowingParagraph
+    backspacePastMarkers,
+    backspaceOverControls
   ),
-  Delete: chainCommands(
-    skipEmptyBlockControlAfter,
-    deleteBeyondEmptyControlsAfter,
-    removeEmptyBlockControl
-  ),
+  Delete: chainCommands(deleteAheadPastMarkers, deleteOverControls),
+  ...deletionKeysPastMarkers,
   ...historyKeymap,
   "Mod-b": toggleBold,
   "Mod-i": toggleItalic,
