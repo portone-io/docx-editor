@@ -14,7 +14,9 @@ Bookmarks are cross-structure annotations and can span paragraphs. Markers insid
 
 Both carry `guarded: true`, which is what the deletion guard answers for; [Preservation tiers](./preservationTiers.md) is where that attribute is decided.
 
-Markers under `w:tbl` and `w:tr` have no node of their own, because those two levels hold only rows and cells. They ride along on the child before them - a row's markers on the cell they followed, a table's on the row - and are written back in the same spot, so a bookmark spanning a column no longer costs the table its structure. A marker following a cell that only continues a vertical merge is the exception: that cell is created fresh on export and has nothing to carry the marker, so the table is preserved whole instead.
+Markers under `w:tbl` and `w:tr` have no node of their own, because those two levels hold only rows and cells. They ride along on the child before them - a row's markers on the cell they followed, a table's on the row - and are written back in the same spot, so a bookmark spanning a column no longer costs the table its structure. A cell that only continues a vertical merge has no node either: it is kept whole on the cell its merge starts at, the markers inside it and after it included.
+
+A bookmark with both ends in such cells goes when an edit takes them all away, as it does with any deleted content. An edit that would take one end and leave the other is refused.
 
 Edits cannot remove or duplicate these attribute-carried markers or reorder them relative to markers inside cells. The guard and export pairing check traverse the attribute fragments and cell content in the order the writer emits them.
 
