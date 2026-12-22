@@ -64,7 +64,11 @@ import {
 import { formatSourceAt, sameRun } from "../formatSource";
 
 /** Where the caret keeps writing into the controls it wrote into, while it stays there */
-type Continuing = number | null;
+type Continuing = {
+  at: number;
+  /** The formatting of what it wrote over, which a control left holding nothing cannot hold */
+  format: readonly Mark[];
+} | null;
 
 const controlContentsKey = new PluginKey<Continuing>(
   "docxEditorControlContents"
@@ -141,19 +145,16 @@ function kept(control: Mark): boolean {
 }
 
 /**
- * The controls a caret at this spot writes into when it continues: those ending here, or the one
- * standing here holding nothing.
+ * The controls a caret at this spot writes into when it continues: those ending here, the one
+ * standing here holding nothing among them.
  */
 function controlsContinued(doc: PMNode, pos: number): readonly Mark[] {
   const $pos = doc.resolve(pos);
   const before = $pos.nodeBefore;
   if (!before) return [];
-  if (isEmptyInlineControl(before)) {
-    const control = controlOfEmpty(before);
-    return kept(control) ? [control] : [];
-  }
   const after = controlsOf($pos.nodeAfter);
-  return controlsOf(before).filter(
+  const own = isEmptyInlineControl(before) ? [controlOfEmpty(before)] : [];
+  return [...controlsOf(before), ...own].filter(
     (control) => kept(control) && !after.some((other) => other.eq(control))
   );
 }
@@ -333,7 +334,7 @@ function stepControls(
     return { controls, first: doc.nodeAt(innermost) };
   }
   if (continuing === null) return null;
-  if (new Mapping(before).map(continuing) !== step.from) return null;
+  if (new Mapping(before).map(continuing.at) !== step.from) return null;
   const controls = controlsContinued(doc, step.from);
   if (controls.length === 0) return null;
   return { controls, first: doc.resolve(step.from).nodeBefore };
@@ -374,14 +375,9 @@ function marksWith(
 
 /**
  * Lays each control back over what the edit wrote into it, and leaves one that holds nothing any
- * more standing as a node where its text stood. Answers the marks a caret beside such a node should
- * write with, which are what the text there wore, or null where no caret stands beside one.
+ * more standing as a node where its text stood.
  */
-function keepControls(
-  tr: Transaction,
-  written: readonly Written[]
-): readonly Mark[] | null {
-  let stored: readonly Mark[] | null = null;
+function keepControls(tr: Transaction, written: readonly Written[]): void {
   const settled = tr.steps.length;
   for (const stretch of written) {
     const since = tr.mapping.slice(settled);
@@ -400,19 +396,21 @@ function keepControls(
     const gone = stretch.controls.filter((control) => !stands(tr.doc, control));
     const innermost = gone.at(-1);
     if (innermost === undefined) continue;
-    const node = emptyOf(innermost, wrappersAround(tr.doc, stretch, gone));
-    tr.insert(from, node);
-    const { selection } = tr;
-    if (selection.empty && selection.head === from + node.nodeSize) {
-      stored = marksWith(
-        (stretch.first?.marks ?? []).filter(
-          (mark) => !isWrapperType(mark.type)
-        ),
-        [...node.marks, innermost]
-      );
-    }
+    tr.insert(from, emptyOf(innermost, wrappersAround(tr.doc, stretch, gone)));
   }
-  return stored;
+}
+
+/**
+ * Gives a caret continuing beside a control holding nothing the marks the text there wore. A
+ * `w:group` is left out, since text wearing one is refused, and is laid over what is written.
+ */
+function storeContinued(tr: Transaction, continuing: Continuing): void {
+  const node = continuing && tr.doc.resolve(continuing.at).nodeBefore;
+  if (!node || !isEmptyInlineControl(node) || tr.storedMarks !== null) return;
+  const controls = [...node.marks, controlOfEmpty(node)].filter(
+    (mark) => mark.attrs.group !== true
+  );
+  tr.setStoredMarks(marksWith(continuing.format, controls));
 }
 
 /**
@@ -422,8 +420,8 @@ function keepControls(
  */
 export function keepEmptiedControls(deletion: Transaction): Transaction {
   const { written } = writtenStretches([deletion], null, null);
-  const stored = keepControls(deletion, written);
-  return stored === null ? deletion : deletion.setStoredMarks(stored);
+  keepControls(deletion, written);
+  return deletion;
 }
 
 /**
@@ -543,10 +541,14 @@ function continuingAfter(
   if (!caret || controlsContinued(tr.doc, caret.pos).length === 0) {
     return null;
   }
-  const left =
-    written.some((stretch) => tr.mapping.map(stretch.to, 1) === caret.pos) ||
-    (previous !== null && tr.mapping.map(previous) === caret.pos);
-  return left ? caret.pos : null;
+  const at = caret.pos;
+  const wrote = written.find(({ to }) => tr.mapping.map(to, 1) === at);
+  if (wrote) {
+    const marks = wrote.first?.marks ?? [];
+    return { at, format: marks.filter((mark) => !isWrapperType(mark.type)) };
+  }
+  if (previous === null || tr.mapping.map(previous.at) !== at) return null;
+  return previous.at === at ? previous : { ...previous, at };
 }
 
 export function controlContents(): Plugin<Continuing> {
@@ -559,7 +561,9 @@ export function controlContents(): Plugin<Continuing> {
         const meta: ContinuingMeta | undefined = tr.getMeta(controlContentsKey);
         if (meta !== undefined) return meta.continuing;
         if (value === null || tr.getMeta(historyReplay) === true) return null;
-        if (tr.docChanged) return tr.mapping.map(value);
+        if (tr.docChanged) {
+          return { ...value, at: tr.mapping.map(value.at) };
+        }
         return newState.selection.eq(oldState.selection) ? value : null;
       },
     },
@@ -572,7 +576,6 @@ export function controlContents(): Plugin<Continuing> {
       };
     },
     appendTransaction(transactions, oldState, newState) {
-      if (!transactions.some(userEdit)) return null;
       const { written, filled } = writtenStretches(
         transactions,
         controlContentsKey.getState(oldState) ?? null,
@@ -582,15 +585,16 @@ export function controlContents(): Plugin<Continuing> {
       const tr = newState.tr.setMeta(controlKept, true);
       // The controls go on before the runs come off, so a control never stands on nothing in
       // between those two steps
-      const stored = keepControls(tr, written);
+      keepControls(tr, written);
       dropRefilled(tr, written);
       restyleFilled(tr, filled);
       dropFilled(tr, filled);
-      // Stored marks are how ProseMirror ends a composition, so none are set under an open one
-      if (stored !== null && live?.composing !== true) {
-        tr.setStoredMarks(stored);
-      }
-      const continuing = continuingAfter(tr, written, previous);
+      const continuing = transactions.some(userEdit)
+        ? continuingAfter(tr, written, previous)
+        : previous;
+      // Stored marks are how ProseMirror ends a composition, so none are set under an open one.
+      // A plugin settling the edit drops them, so they are given again behind it
+      if (live?.composing !== true) storeContinued(tr, continuing);
       if (!tr.docChanged && !tr.storedMarksSet && continuing === previous) {
         return null;
       }

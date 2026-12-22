@@ -16,11 +16,13 @@ import { documentXmlOf, makeDocx } from "../../__testing__/docx";
 import {
   openComposition,
   rangeOfText,
+  runCommand,
   select,
 } from "../../__testing__/editing";
 import { importDocx } from "../../docx/importDocx";
 import { docxSchema } from "../../schema";
 import { wrappersOf } from "../../schema/wrappers";
+import { toggleBold } from "../commands/formattingCommands";
 import { redo, undo } from "../commands/historyCommands";
 import { createEditorView, editorStateForSession } from "../createEditor";
 import { keepEmptiedControls } from "./controlContents";
@@ -382,6 +384,36 @@ function openEditor(body: string): EditorView {
   return view;
 }
 
+function overHint(body: string): EditorView {
+  const view = openEditor(body);
+  const { from, to } = placeholder(view.state.doc);
+  view.dispatch(
+    view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to))
+  );
+  return view;
+}
+
+/** Composes one word the way ProseMirror reports it, each syllable in place of the one before */
+function compose(
+  view: EditorView,
+  id: number,
+  syllables: readonly string[],
+  pause = 0
+): void {
+  openComposition(view);
+  const opened = Date.now();
+  syllables.forEach((syllable, index) => {
+    const { tr, selection } = view.state;
+    const { length } = syllables[index - 1] ?? "";
+    view.dispatch(
+      tr
+        .insertText(syllable, selection.from - length, selection.from)
+        .setMeta("composition", id)
+        .setTime(opened + pause)
+    );
+  });
+}
+
 describe("a composition opening over everything a control holds", () => {
   it("opens inside the control, which the text it composes then fills", () => {
     const view = openEditor(BETWEEN());
@@ -441,36 +473,6 @@ describe("taking back a composition over everything a control holds", () => {
     ),
     "a control in a control around a paragraph": aroundParagraph(ALONE),
   };
-
-  function overHint(body: string): EditorView {
-    const view = openEditor(body);
-    const { from, to } = placeholder(view.state.doc);
-    view.dispatch(
-      view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to))
-    );
-    return view;
-  }
-
-  /** Composes one word the way ProseMirror reports it, each syllable in place of the one before */
-  function compose(
-    view: EditorView,
-    id: number,
-    syllables: readonly string[],
-    pause = 0
-  ): void {
-    openComposition(view);
-    const opened = Date.now();
-    syllables.forEach((syllable, index) => {
-      const { tr, selection } = view.state;
-      const { length } = syllables[index - 1] ?? "";
-      view.dispatch(
-        tr
-          .insertText(syllable, selection.from - length, selection.from)
-          .setMeta("composition", id)
-          .setTime(opened + pause)
-      );
-    });
-  }
 
   /** The documents each undo gives, then the ones each redo gives */
   function history(view: EditorView): { undone: PMNode[]; redone: PMNode[] } {
@@ -564,5 +566,93 @@ describe("taking back a composition over everything a control holds", () => {
     const kept = keepEmptiedControls(deletion());
     expect(emptyControls(kept.doc)).toHaveLength(1);
     expect(kept.doc.eq(state.apply(deletion()).doc)).toBe(true);
+  });
+});
+
+describe("a composition over a control inside another", () => {
+  const HINT = "<w:showingPlcHdr/>";
+  const TEMPORARY = "<w:temporary/>";
+  const HELD = boldRun(PLACEHOLDER);
+
+  /** Controls inside one another, each given by its properties, outermost first */
+  const nested = (...props: readonly string[]) =>
+    props.reduceRight(
+      (content, prop, id) =>
+        `<w:sdt><w:sdtPr><w:id w:val="${id}"/>${prop}</w:sdtPr>` +
+        `<w:sdtContent>${content}</w:sdtContent></w:sdt>`,
+      HELD
+    );
+  const between = (content: string) =>
+    `<w:p>${run("From ")}${content}${run(" on")}</w:p>`;
+
+  it.each<[string, string]>([
+    ["both showing a placeholder", nested(HINT, HINT)],
+    ["three deep", nested(HINT, HINT, HINT)],
+    ["the outer one showing a placeholder", nested(HINT, "")],
+    ["the inner one showing a placeholder", nested("", HINT)],
+    ["the outer one temporary", nested(TEMPORARY + HINT, HINT)],
+    ["the inner one temporary", nested(HINT, TEMPORARY + HINT)],
+    ["the middle one temporary", nested(HINT, TEMPORARY, HINT)],
+    ["the outer one locked", nested(lock("sdtLocked") + HINT, HINT)],
+    ["the inner one locked", nested(HINT, lock("sdtLocked") + HINT)],
+    [
+      "text beside the inner one",
+      control(run("On ") + nested(HINT), { props: HINT }).replace(
+        "<w:text/>",
+        ""
+      ),
+    ],
+  ])("leaves what typing leaves, with %s", (_name, content) => {
+    const body = between(content);
+    const opened = open(body);
+    const typed = type(overPlaceholder(opened.state), "한글");
+
+    const view = overHint(body);
+    const before = view.state.doc;
+    compose(view, 1, ["ㅎ", "한"]);
+    compose(view, 2, ["ㄱ", "글"]);
+
+    // Typed letters may go out in elements of their own inside the one run
+    const xml = (doc: PMNode) =>
+      documentXmlOf(doc, opened.session).replaceAll(
+        '</w:t><w:t xml:space="preserve">',
+        ""
+      );
+    const written = xml(view.state.doc);
+    expect(written).toBe(xml(typed.doc));
+    expect(written).not.toContain("showingPlcHdr");
+    expect(undo(view.state, (tr) => view.dispatch(tr))).toBe(true);
+    expect(view.state.doc.eq(before)).toBe(true);
+  });
+
+  it("writes into both where the outer one is a group, with its marks dropped or not", () => {
+    const { state } = open(between(nested("<w:group/>", HINT)));
+    const emptied = overPlaceholder(state);
+    const deleted = emptied.apply(emptied.tr.deleteSelection());
+    const dropped = deleted.apply(deleted.tr.setStoredMarks(null));
+
+    for (const caret of [deleted, dropped]) {
+      expect(controlTexts(type(caret, "new").doc)).toEqual(["new", "new"]);
+    }
+  });
+
+  it("leaves off a format switched off beside the emptied control", () => {
+    const opened = open(between(nested(HINT)));
+    const emptied = overPlaceholder(opened.state);
+    const deleted = emptied.apply(emptied.tr.deleteSelection());
+    const { doc } = type(runCommand(deleted, toggleBold), "new");
+
+    expect(controlTexts(doc)).toEqual(["new"]);
+    expect(documentXmlOf(doc, opened.session)).not.toContain("<w:b/>");
+  });
+
+  it("puts text pasted over the emptied inner one in both", () => {
+    const { state } = open(between(nested(HINT, HINT)));
+    const emptied = overPlaceholder(state);
+    const deleted = emptied.apply(emptied.tr.deleteSelection());
+    const pasted = new Slice(Fragment.from(docxSchema.text("new")), 0, 0);
+
+    const { doc } = deleted.apply(deleted.tr.replaceSelection(pasted));
+    expect(controlTexts(doc)).toEqual(["new", "new"]);
   });
 });
