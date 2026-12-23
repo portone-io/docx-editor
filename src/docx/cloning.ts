@@ -15,6 +15,7 @@
 
 import type { Attrs, Node as PMNode } from "prosemirror-model";
 import { attrsText, withoutAttrs } from "../ooxml/element";
+import { parseProps, propsChild, renderProps, setChild } from "../ooxml/props";
 import { parseAttrs } from "../ooxml/tagScan";
 import { withoutSectionBreak } from "./sections";
 
@@ -66,6 +67,43 @@ export function withoutParagraphIds(value: unknown): unknown {
 function droppingSectionBreak(value: unknown): unknown {
   return typeof value === "string" ? withoutSectionBreak(value) : value;
 }
+
+/** What records an edit somebody made to the node itself, wherever its properties hold it */
+const TRACKED_CHANGES: readonly string[] = [
+  "ins",
+  "del",
+  "moveFrom",
+  "moveTo",
+  "cellIns",
+  "cellDel",
+  "cellMerge",
+  "numberingChange",
+  "rPrChange",
+  "pPrChange",
+  "tcPrChange",
+  "trPrChange",
+];
+
+/** The properties without the children of these names, in the list reference and the paragraph mark too */
+function withoutProps(xml: string, names: readonly string[]): string | null {
+  const props = parseProps(xml);
+  if (props === null) return xml;
+  const own = names
+    .filter((name) => propsChild(props.children, name))
+    .reduce((rest, name) => setChild(rest, name, null), props);
+  const kept = ["numPr", "rPr"].reduce((rest, name) => {
+    const held = propsChild(rest.children, name)?.xml ?? null;
+    const inner = held === null ? null : withoutProps(held, names);
+    return inner === held ? rest : setChild(rest, name, inner);
+  }, own);
+  return kept === props ? xml : renderProps(kept) || null;
+}
+
+/** The properties a new cell or row carries: nobody has inserted, deleted or changed it yet */
+const untracked: AttrRule = (value, side) =>
+  side === "copy" && typeof value === "string"
+    ? withoutProps(value, TRACKED_CHANGES)
+    : value;
 
 /**
  * Everything a new cell inherits.
@@ -136,9 +174,39 @@ export const CLONE_POLICIES: Readonly<
     // again from the formatting context, which nothing compares and nothing writes out.
     carried
   ),
-  tableCell: policy(inherits(INHERITED_CELL_ATTRS), defaulted),
-  tableRow: policy(inherits(INHERITED_ROW_ATTRS), defaulted),
+  tableCell: policy(
+    { ...inherits(INHERITED_CELL_ATTRS), tcPr: untracked },
+    defaulted
+  ),
+  tableRow: policy(
+    { ...inherits(INHERITED_ROW_ATTRS), trPr: untracked },
+    defaulted
+  ),
 };
+
+/** What says where a paragraph stands on the page rather than how it looks (§17.3.1.11, §17.3.1.23, §17.3.1.36) */
+const PLACEMENT: readonly string[] = [
+  "pageBreakBefore",
+  "framePr",
+  "suppressOverlap",
+];
+
+/**
+ * The attrs of the paragraph a new cell starts with, made like this one: its formatting, a list
+ * reference included so that a numbered column counts on, and nothing that names it, places it or
+ * records a change to it.
+ */
+export function newCellParagraphAttrs(source: PMNode): Attrs {
+  const attrs = CLONE_POLICIES.paragraph.attrs(source, "copy");
+  const { pPr } = attrs;
+  return {
+    ...attrs,
+    pPr:
+      typeof pPr === "string"
+        ? withoutProps(pPr, [...PLACEMENT, ...TRACKED_CHANGES])
+        : pPr,
+  };
+}
 
 /**
  * The two halves Enter leaves behind. `before` keeps the text, `after` keeps the paragraph mark's

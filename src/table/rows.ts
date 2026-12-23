@@ -26,6 +26,7 @@ import {
   bodyRowAttrs,
   colwidthOf,
   inheritCellAttrs,
+  inheritCellParagraph,
   inheritRowAttrs,
   type NodeAttrs,
   type TableGridMap,
@@ -65,14 +66,15 @@ function growRowspan(tr: Transaction, rect: TableRect, index: number): number {
 
 /**
  * Creates an empty cell that inherits only the formatting of the cell at the same
- * position in the reference row.
+ * position in the reference row, and of its paragraph where `withParagraph` says so.
  * A horizontal merge is reproduced as one cell carrying a span, not as several
  * individual cells.
  */
 function inheritedCell(
   rect: TableRect,
   index: number,
-  referenceRowOffset: number
+  referenceRowOffset: number,
+  withParagraph: boolean
 ): { node: PMNode | null; colspan: number } {
   const { map, table } = rect;
   const referencePos = map.map[index + referenceRowOffset * map.width];
@@ -91,7 +93,9 @@ function inheritedCell(
         colwidth: colwidthOf(referenceCell),
       })
     : null;
-  return { node: type.createAndFill(attrs), colspan };
+  const paragraph =
+    referenceCell && withParagraph ? inheritCellParagraph(referenceCell) : null;
+  return { node: type.createAndFill(attrs, paragraph), colspan };
 }
 
 /**
@@ -108,6 +112,21 @@ function insertedRowAttrs(
   const attrs = inheritRowAttrs(reference);
   if (!attrs || !repeatsHeader(attrs.format)) return attrs;
   return repeatsHeader(below?.attrs.format) ? attrs : bodyRowAttrs(attrs);
+}
+
+/**
+ * Which row the new one inherits from, counted from where it goes in: the row right above, and the
+ * one it pushes down at the very top or right below the header, whose look a body row does not
+ * share.
+ */
+function referenceOffset(table: PMNode, row: number): -1 | 0 {
+  if (row === 0) return 0;
+  const below = table.maybeChild(row);
+  const underHeader =
+    below !== null &&
+    repeatsHeader(table.child(row - 1).attrs.format) &&
+    !repeatsHeader(below.attrs.format);
+  return underHeader ? 0 : -1;
 }
 
 /**
@@ -131,11 +150,14 @@ function insertRowWithFormat(
   let rowPos = tableStart;
   for (let i = 0; i < row; i++) rowPos += table.child(i).nodeSize;
 
-  // The reference row to inherit formatting from. Usually the row right above, and
-  // only when inserting at the very top, the current first row.
-  const referenceRowOffset = row > 0 ? -1 : 0;
+  const referenceRowOffset = referenceOffset(table, row);
   const referenceRow =
     table.childCount > 0 ? table.child(row + referenceRowOffset) : null;
+  const rowAttrs = insertedRowAttrs(referenceRow, table.maybeChild(row));
+  // A heading's alignment and paragraph style are not wanted in a body row made from it
+  const withParagraphs =
+    repeatsHeader(referenceRow?.attrs.format) ===
+    repeatsHeader(rowAttrs?.format);
 
   // `index` is derived from `col` again on every pass. Because we skip ahead by the
   // merge span, advancing the two separately would put them out of sync.
@@ -146,17 +168,18 @@ function insertRowWithFormat(
       col += growRowspan(tr, rect, index);
       continue;
     }
-    const { node, colspan } = inheritedCell(rect, index, referenceRowOffset);
+    const { node, colspan } = inheritedCell(
+      rect,
+      index,
+      referenceRowOffset,
+      withParagraphs
+    );
     if (node) cells.push(node);
     col += colspan;
   }
 
   const rowType = tableNodeTypes(table.type.schema).row;
-  const rowBelow = table.maybeChild(row);
-  tr.insert(
-    rowPos,
-    rowType.create(insertedRowAttrs(referenceRow, rowBelow), cells)
-  );
+  tr.insert(rowPos, rowType.create(rowAttrs, cells));
   return rowPos;
 }
 

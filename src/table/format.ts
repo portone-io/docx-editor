@@ -8,7 +8,11 @@
  */
 
 import type { Node as PMNode } from "prosemirror-model";
-import { CLONE_POLICIES } from "../docx/cloning";
+import {
+  CLONE_POLICIES,
+  type CloneSide,
+  newCellParagraphAttrs,
+} from "../docx/cloning";
 import { type GridRect, withoutRepeatedHeader } from "../docx/tableFormatting";
 import { toRowFormat } from "../model/format";
 
@@ -47,12 +51,32 @@ export function colwidthOf(cell: PMNode): number[] | null {
   return isNumberArray(value) ? value : null;
 }
 
-/** Copies only the formatting of the reference cell. Values passed in `overrides` win */
+/**
+ * Copies only the formatting of the reference cell. Values passed in `overrides` win. The side is
+ * `before` for the reference cell itself, still standing after a merge or a split
+ */
 export function inheritCellAttrs(
   cell: PMNode,
-  overrides: NodeAttrs = {}
+  overrides: NodeAttrs = {},
+  side: CloneSide = "copy"
 ): NodeAttrs {
-  return { ...CLONE_POLICIES.tableCell.attrs(cell, "copy"), ...overrides };
+  return { ...CLONE_POLICIES.tableCell.attrs(cell, side), ...overrides };
+}
+
+/**
+ * The empty paragraph a new cell starts with, made like the reference cell's first paragraph
+ * holding text, or its first where none does. null for a cell holding no paragraph.
+ */
+export function inheritCellParagraph(cell: PMNode): PMNode | null {
+  const paragraphs: PMNode[] = [];
+  cell.descendants((node) => {
+    if (node.type.name === "paragraph") paragraphs.push(node);
+    return !node.isTextblock;
+  });
+  const source =
+    paragraphs.find((paragraph) => paragraph.textContent !== "") ??
+    paragraphs[0];
+  return source ? source.type.create(newCellParagraphAttrs(source)) : null;
 }
 
 /**
