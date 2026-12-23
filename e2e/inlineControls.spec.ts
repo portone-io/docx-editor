@@ -40,7 +40,12 @@ async function controlNamed(
   return found;
 }
 
-/** Where the text of one control is drawn, as the points a pointer takes it by */
+/**
+ * Where the text of one control is drawn, as the points a pointer takes it by.
+ *
+ * Chrome drops the fraction of a pointer's position, so each is a whole pixel inside the box. A
+ * fraction dropped from the right one can put it on the near half of a narrow last character.
+ */
 async function edgesOf(
   page: Page,
   index: number
@@ -51,8 +56,8 @@ async function edgesOf(
     .boundingBox();
   if (!box) throw new Error(`control ${index} is not drawn`);
   return {
-    left: box.x + 1,
-    right: box.x + box.width - 1,
+    left: Math.floor(box.x) + 1,
+    right: Math.ceil(box.x + box.width) - 1,
     y: box.y + box.height / 2,
   };
 }
