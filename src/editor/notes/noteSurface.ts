@@ -38,6 +38,7 @@ import { redo, undo } from "../commands/historyCommands";
 import { noteBodyCommand } from "../commands/noteCommands";
 import { onMac } from "../plugins/keymap";
 import { noteReferenceAt } from "../plugins/noteNavigation";
+import { inStoryStep } from "../plugins/storySteps";
 import type { StoryNodeSpecs } from "../stories/storyMarkup";
 import {
   NO_CAPABILITY,
@@ -386,11 +387,11 @@ export function noteHost(
 ): StoryHost {
   return {
     state: () => main.state,
-    write(key, story) {
+    write(key, story, step) {
       const note = noteKeyOf(key);
-      return (
-        note !== null && runOn(main, noteBodyCommand(note.kind, note.id, story))
-      );
+      if (note === null) return false;
+      const write = noteBodyCommand(note.kind, note.id, story);
+      return write(main.state, (tr) => main.dispatch(inStoryStep(tr, step)));
     },
     undo: () => runOn(main, undo),
     redo: () => runOn(main, redo),

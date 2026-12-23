@@ -12,11 +12,13 @@
  * differs between the kinds arrives as `StoryExtensions`.
  */
 
+import { history, undoDepth } from "prosemirror-history";
 import type { Node as PMNode } from "prosemirror-model";
 import {
   type Command,
-  type EditorState,
+  EditorState,
   type Plugin,
+  type Selection,
   TextSelection,
 } from "prosemirror-state";
 import { EditorView, type NodeViewConstructor } from "prosemirror-view";
@@ -27,6 +29,7 @@ import { editorClassNames } from "../../styles/classNames";
 import type { FontFallbacks } from "../../styles/fontStack";
 import type { SliceNormalizer } from "../clipboard/normalizers";
 import type { EditorDocument } from "../editorDocument";
+import { openStoryStep, type StoryStep } from "../plugins/storySteps";
 import { runMarkView } from "../views/runMarkView";
 import { storyEditorState } from "./storyState";
 
@@ -54,8 +57,11 @@ export type ActiveSurface =
 export interface StoryHost {
   /** The main state the story is read from and judged against */
   readonly state: () => EditorState;
-  /** Writes the story into the main document; false when the main document refused it */
-  write(key: StoryKey, story: PMNode): boolean;
+  /**
+   * Writes the story into the main document as part of the undo step named; false when the main
+   * document refused it
+   */
+  write(key: StoryKey, story: PMNode, step: StoryStep): boolean;
   undo(): boolean;
   redo(): boolean;
   /** Hands the caret back to the main document (Escape) */
@@ -153,6 +159,20 @@ function placed(state: EditorState, at: number, to: number): EditorState {
 }
 
 /**
+ * Where the caret stood in each version of a story an edit left or made. Undo and redo hand the
+ * document the very version again, and the document's history keeps no caret of a story.
+ */
+const carets = new WeakMap<PMNode, Selection>();
+
+/**
+ * A history of the story alone, asked only whether an edit starts an undo step: it groups edits as
+ * the document's history groups those of the body, which cannot see where in a story an edit was.
+ */
+function stepJudge(doc: PMNode): EditorState {
+  return EditorState.create({ doc, plugins: [history({ depth: 1 })] });
+}
+
+/**
  * Ends the composition a refusal has already broken.
  *
  * Handing ProseMirror stored marks is the door it ends one through of its own accord, which is
@@ -222,6 +242,9 @@ export function createStoryView({
     throw new Error(`the document holds no story named ${key}`);
   }
 
+  let judge = stepJudge(opening);
+  let step: StoryStep = {};
+
   const view = new EditorView(mount, {
     state: built(opening),
     // A standing that shuts the story shuts typing in it, and is read off the state so that a
@@ -240,8 +263,21 @@ export function createStoryView({
       // The edit is shown before it is offered, so that a host writing it back on the spot finds
       // the view already saying what it wrote and leaves the composition standing
       const before = view.state;
+      // One that saw another story, after an undo or a refusal, starts over
+      const asked = judge.doc === before.doc ? judge : stepJudge(before.doc);
+      judge = next.transactions.reduce((at, tr) => at.apply(tr), asked);
+      const goesOn =
+        openStoryStep(host.state()) === step &&
+        undoDepth(judge) === undoDepth(asked);
+      if (!goesOn) step = {};
+      const left = storyNow();
+      if (left) carets.set(left, before.selection);
       show(next.state);
-      if (host.write(key, next.state.doc)) return;
+      if (host.write(key, next.state.doc, step)) {
+        const made = storyNow();
+        if (made) carets.set(made, next.state.selection);
+        return;
+      }
       // A host with nothing to write is not a host turning the edit down: an edit that leaves the
       // story saying what it already said - the same words pasted over themselves - is written
       // nowhere, and rewinding it would break the composition it stands in
@@ -279,8 +315,10 @@ export function createStoryView({
       // draws this view is what takes it down
       if (story === null) return;
       const wanted = standing();
-      if (wanted === protection && sameStory(story, view.state.doc)) return;
-      const { anchor, head } = view.state.selection;
+      const same = sameStory(story, view.state.doc);
+      if (wanted === protection && same) return;
+      const { selection } = view.state;
+      const { anchor, head } = (!same && carets.get(story)) || selection;
       protection = wanted;
       show(placed(built(story), anchor, head));
     },
