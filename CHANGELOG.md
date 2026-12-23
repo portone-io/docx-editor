@@ -4,6 +4,134 @@
 
 ### Patch Changes
 
+- [#277](https://github.com/portone-io/docx-editor/pull/277) [`4b657f1`](https://github.com/portone-io/docx-editor/commit/4b657f1199163de15641d30d5eee37377b0695c9) Thanks [@Deea222](https://github.com/Deea222)! - Text that holds a bookmark can now be typed over, deleted, cut, pasted over and dragged like any other text.
+  Selecting a bookmarked heading or clause and typing or pressing Delete used to do nothing at all, and so did Backspace at the start of one, because the selection took in an end of the bookmark that is not shown.
+  As in Word, a bookmark is deleted with the text it is around, stays on what is left when only part of that text goes, and moves with the text when it is cut and pasted or dragged.
+  A bookmark around a content control stays on it when the control is filled in or emptied.
+  Links and cross-references to a deleted bookmark lead nowhere, and undo brings the bookmark back.
+  A copied table with a bookmark that starts or ends between its rows or cells can now be pasted, which adds the table without the bookmark; pasting it used to do nothing.
+  A block the editor keeps as a placeholder can no longer be deleted while it holds only one end of a bookmark or similar range, which left a document that could not be exported.
+  Text typed right after a commented passage takes the formatting of that passage instead of the comment's reference mark.
+
+- [#283](https://github.com/portone-io/docx-editor/pull/283) [`0392586`](https://github.com/portone-io/docx-editor/commit/03925861bda16cc821bd7d6e565cf6ee413f9af5) Thanks [@Deea222](https://github.com/Deea222)! - Pressing the redo key with nothing left to redo no longer undoes the last edit when Caps Lock is on.
+  On Windows and Linux, `Ctrl+Shift+Z` did that in the document and in its footnotes and endnotes; the key now does nothing there.
+
+- [#284](https://github.com/portone-io/docx-editor/pull/284) [`49d16d5`](https://github.com/portone-io/docx-editor/commit/49d16d596a6da8071caf8270e8b2a7e295b2f1e9) Thanks [@Deea222](https://github.com/Deea222)! - Composing over a content control's text, erasing the word before it is finished, and typing again now writes into the control.
+  The new text used to land beside the control, which stayed empty.
+
+- [#273](https://github.com/portone-io/docx-editor/pull/273) [`1426dd3`](https://github.com/portone-io/docx-editor/commit/1426dd320ec4a2b92b5d3efaa06e271d7729d825) Thanks [@Deea222](https://github.com/Deea222)! - Deleting a column also removes a row that is left with no cell of its own because cells merged from above cover the rest of it, and the row above takes its height.
+  Such a row used to be given a stray empty cell, and the saved table opened again as a placeholder that could not be edited.
+  
+  Deleting the column is unavailable where such a row carries a bookmark or a similar marker or is locked against deletion, and where the row above it, or another row a cell reaches down into it from, has locked contents.
+  
+  After a column is deleted the caret stands in the cell beside it, in the same row where that row is left.
+  Deleting the last column from the bottom row used to move the caret out of the table.
+
+- [#281](https://github.com/portone-io/docx-editor/pull/281) [`08c7e56`](https://github.com/portone-io/docx-editor/commit/08c7e561469f79d08cc988cec7393523143d8a65) Thanks [@Deea222](https://github.com/Deea222)! - Typing, deleting, or pressing Enter right beside a content control that shows a hint such as "Click here to enter text" no longer turns the hint into real contents in the exported file, and a temporary control is no longer removed by an edit beside it.
+  Adding a column beside a table cell wrapped in such a control, or shading the cell, leaves the control as it was too.
+
+- [#279](https://github.com/portone-io/docx-editor/pull/279) [`7a556be`](https://github.com/portone-io/docx-editor/commit/7a556be70ddb552347066fb084b80be02c374dea) Thanks [@Deea222](https://github.com/Deea222)! - Pressing Enter at the end of a line goes on in the formatting of the text before it, such as its font, size, bold, and color, or a format switched on just before the key.
+  The new line used to start in the plain look of its paragraph style, so each paragraph of a formatted contract had to be formatted again.
+  The formatting is kept in the file for that line, so it is still there after saving or after moving the caret away and back.
+  
+  The look of a link, of a placeholder, and of a note's number is not carried over, and splitting a line in the middle works as before.
+
+- [#279](https://github.com/portone-io/docx-editor/pull/279) [`7a556be`](https://github.com/portone-io/docx-editor/commit/7a556be70ddb552347066fb084b80be02c374dea) Thanks [@Deea222](https://github.com/Deea222)! - A format switched on or off in an empty line stays with the line.
+  Bold switched off below a bold heading used to be on again after the caret left the line and came back.
+  The format is written into the document, so undo takes it back and the file keeps it, as in Word.
+  Formatting a selection reaches the empty lines in it too, and works on empty lines alone; both were left as they were.
+  
+  The toolbar shows the formatting of the paragraph style in an empty line and on text typed there, so bold is shown as on in a bold heading.
+
+- [#278](https://github.com/portone-io/docx-editor/pull/278) [`397126b`](https://github.com/portone-io/docx-editor/commit/397126b26ba46f4803c2b826da183b7c18e41090) Thanks [@Deea222](https://github.com/Deea222)! - Hangul composed right after the start or end of a bookmark or a commented passage in the middle of a line no longer writes its first syllable twice in Chrome.
+
+- [#272](https://github.com/portone-io/docx-editor/pull/272) [`fa6a958`](https://github.com/portone-io/docx-editor/commit/fa6a958702e2fd30f80686a4e199401438adf58c) Thanks [@Deea222](https://github.com/Deea222)! - Merging every cell of two or more whole rows leaves one row holding the merged cell, at least as tall as the heights set on those rows added up.
+  It stays a header row only where every row merged into it was one.
+  It used to add stray empty cells to the table, and the saved table opened again as a placeholder that could not be edited.
+  The same happened when the columns beside the merged cells were already covered by a cell merged from above, and is fixed there too.
+  
+  The merge is unavailable where a row it would remove carries a bookmark or a similar marker, or is locked against deletion, and where a cell reaching down beside the merged ones starts in a row whose contents are locked.
+
+- [#276](https://github.com/portone-io/docx-editor/pull/276) [`4edba77`](https://github.com/portone-io/docx-editor/commit/4edba77ea2ac21aac6ea543cc9f699273c32577e) Thanks [@Deea222](https://github.com/Deea222)! - Editing a table no longer strips the cells a file holds under a vertical merge.
+  
+  A docx writes a cell on every row a vertical merge covers, and only the first one shows on the page.
+  Any edit in the table, even adding a comment, used to replace the others with empty copies of the first, so their borders, shading, width, paragraph settings, and text were gone from the exported file with nothing said.
+  They now go back out as they came.
+  Formatting the merged cell formats them too, splitting it removes them, and a copied table starts over with empty ones.
+  
+  A table with one end of a bookmark in such a cell used to fail to export after any edit in it, and now exports.
+  A table with a bookmark right after such a cell now opens for editing instead of standing as a placeholder.
+  
+  `onlyCommentsChangedBy` and `compareDocx` now see a change to one of those cells, so a returned file that altered one is no longer reported as changed in its comments alone.
+  
+  Heads-up if you verify returned files on a server: upgrade the page that shows the editor first, have open tabs reloaded, and then upgrade the server.
+  A server upgraded first answers `body-changed` for every file an earlier editor returns with a comment in a table that has a vertical merge, however honest the file is.
+
+- [#284](https://github.com/portone-io/docx-editor/pull/284) [`49d16d5`](https://github.com/portone-io/docx-editor/commit/49d16d596a6da8071caf8270e8b2a7e295b2f1e9) Thanks [@Deea222](https://github.com/Deea222)! - Composing over the text of a content control that stands inside another, such as writing Hangul over its placeholder, now keeps both controls around the word.
+  The outer one was lost from the saved file where it was marked as showing a placeholder too.
+  Pasting into the inner one after deleting what it held lost the outer one in the same way.
+  Typing into the inner one after deleting what it held was refused where it stands at the end of a group control; the text goes into both now.
+
+- [#274](https://github.com/portone-io/docx-editor/pull/274) [`6ec6735`](https://github.com/portone-io/docx-editor/commit/6ec673520fa159fe7107ddacd3926f1efb98ba00) Thanks [@Deea222](https://github.com/Deea222)! - Each cell of a new table row takes the paragraph formatting of the cell it is made from, such as its alignment, paragraph style and list number, whether the row is added by Tab, from the table menu, or by `addRowAfter` or `addRowBefore`.
+  It used to take the height, shading and borders alone, so a price typed below a right-aligned column stood at the left.
+  A body row that has only a header row to take it from still starts with plain paragraphs.
+  
+  A page break before the paragraph, a frame around it and tracked changes on it are not copied.
+
+- [#282](https://github.com/portone-io/docx-editor/pull/282) [`9c2485c`](https://github.com/portone-io/docx-editor/commit/9c2485c0874813700646666a4897184532a74541) Thanks [@Deea222](https://github.com/Deea222)! - In the document body, one undo now takes back a word composed over everything a content control holds, such as Hangul written over its placeholder text, and brings back what the word replaced.
+  The first undo used to leave the control empty, and only a second one brought the text back.
+
+- [#270](https://github.com/portone-io/docx-editor/pull/270) [`eb5b5bd`](https://github.com/portone-io/docx-editor/commit/eb5b5bd63503b6350fcb60c3389df8a1162c9137) Thanks [@Deea222](https://github.com/Deea222)! - Leave a file whose paragraph ids already repeat as it arrived.
+  
+  Such a file came back changed when it was opened and exported with no edit made, and `onlyCommentsChangedBy` refused it as `body-changed` when a reviewer had only commented.
+  Files like this are common: the same `w14:paraId` stands on more than one paragraph.
+  Controls around table cells or rows written exactly alike had the same effect.
+  Now such a file exports byte for byte when nothing was edited, and a comment on it verifies.
+  
+  Heads-up: the editor that writes the file is what has to be upgraded, not only the server that verifies it, and a file an older version already saved stays refused.
+
+- [#274](https://github.com/portone-io/docx-editor/pull/274) [`6ec6735`](https://github.com/portone-io/docx-editor/commit/6ec673520fa159fe7107ddacd3926f1efb98ba00) Thanks [@Deea222](https://github.com/Deea222)! - A row added right below a table's header rows takes its height and the look of its cells from the body row under it, rather than from the header.
+  Where the table has no body row, it still takes them from the header row.
+
+- [#271](https://github.com/portone-io/docx-editor/pull/271) [`0092803`](https://github.com/portone-io/docx-editor/commit/0092803691ecc7ff121ab72b3cef27f717ee1dc7) Thanks [@Deea222](https://github.com/Deea222)! - A row added below a table's header rows is a body row rather than one more header row, whether it is added from the table menu, by `addRowAfter` or `addRowBefore`, or by Tab.
+  A table grown from its header row alone used to consist of header rows only, and was drawn running past the end of the page instead of breaking across pages.
+
+- [#271](https://github.com/portone-io/docx-editor/pull/271) [`0092803`](https://github.com/portone-io/docx-editor/commit/0092803691ecc7ff121ab72b3cef27f717ee1dc7) Thanks [@Deea222](https://github.com/Deea222)! - Pressing Tab in the last cell of a table adds a row below and moves the caret into its first cell, in the document and in a footnote or an endnote.
+  It used to move the focus out of the editor, so what was typed next was lost, and in a list paragraph it changed the list level instead.
+  Undo takes the row away and puts the caret back; text typed right after the Tab can go in the same step.
+  
+  Where a lock keeps the table from taking a row, or the last cell from being typed in, Tab changes nothing and the caret stays.
+  A row the lock refuses is reported through `onEditRefused`.
+  With a link selected in the last cell, Tab adds the row instead of moving to the link's card, as it already moved on from every other cell.
+  Shift+Tab in the first cell still leaves the editor.
+
+- [#279](https://github.com/portone-io/docx-editor/pull/279) [`7a556be`](https://github.com/portone-io/docx-editor/commit/7a556be70ddb552347066fb084b80be02c374dea) Thanks [@Deea222](https://github.com/Deea222)! - Text typed into a cell of a new table row or column looks like the first text of the cell it was made from, such as its font, size, bold, and color.
+  It used to come out in the plain look of the paragraph style, so each added row of a price table had to be formatted by hand.
+  
+  A body row that has only a header row to take it from still starts plain.
+  The look of a link or of a placeholder is not taken over.
+
+- [#280](https://github.com/portone-io/docx-editor/pull/280) [`50f5f12`](https://github.com/portone-io/docx-editor/commit/50f5f12599b48d2bd1d8cf99664518f72cb64822) Thanks [@Deea222](https://github.com/Deea222)! - Text typed, composed, or pasted as plain text over a content control's placeholder takes the formatting the control sets for its contents, as in Word.
+  Where the control sets none, it takes the look of the text around the control.
+  It used to keep the placeholder's gray.
+  The same holds for text typed right after deleting the whole placeholder.
+  Bold or another format put on a whole placeholder is kept by the text that replaces it.
+
+- [#274](https://github.com/portone-io/docx-editor/pull/274) [`6ec6735`](https://github.com/portone-io/docx-editor/commit/6ec673520fa159fe7107ddacd3926f1efb98ba00) Thanks [@Deea222](https://github.com/Deea222)! - A row or a cell made from another one, by adding a row or a column or by splitting a cell, no longer copies the tracked changes recorded on it.
+  A row added beside one marked as inserted or deleted used to go into the file marked the same way, under the same author.
+  The cell that stays after a merge or a split keeps its own.
+
+- [#279](https://github.com/portone-io/docx-editor/pull/279) [`7a556be`](https://github.com/portone-io/docx-editor/commit/7a556be70ddb552347066fb084b80be02c374dea) Thanks [@Deea222](https://github.com/Deea222)! - Text typed, composed, or pasted as plain text into an empty paragraph takes the formatting Word keeps for that line, such as its font, size, and color, and the toolbar shows it while the caret is there.
+  It used to come out in the plain look of the paragraph style, so filling an empty cell of a form gave text unlike the text around it.
+  
+  Plain text pasted right after a format is switched on with nothing selected takes that format too.
+  
+  Text typed behind a note's number, a comment, a link, a placeholder, or an image takes the look of the text before it; it used to come out in the look of what it was typed behind.
+
+- [#285](https://github.com/portone-io/docx-editor/pull/285) [`3a7c201`](https://github.com/portone-io/docx-editor/commit/3a7c2017277e332e8439f11b55c6517d575e108e) Thanks [@Deea222](https://github.com/Deea222)! - Undo in a footnote or an endnote takes back what was typed without a pause in one step, as it does in the body.
+  Every letter, and every change of a composed syllable, was a step of its own.
+  Undo and redo also put the caret back where the edit in the note was.
+
 - [#257](https://github.com/portone-io/docx-editor/pull/257) [`7673c62`](https://github.com/portone-io/docx-editor/commit/7673c62f342910b834b7747e0132662269c7333a) Thanks [@dependabot](https://github.com/apps/dependabot)! - With prosemirror-view 1.43 or later, pressing the left half of a highlighted blank (a run with no text) put the caret in front of it, so what was typed carried on the text before the blank instead of filling it; the press puts the caret after the blank again.
 
 ## 0.6.9
