@@ -34,10 +34,10 @@ preserves its other `w:trPr` properties.
 
 Observed 2026-08-23 against ECMA-376 5th edition, Part 1, §17.4.80.
 
-## Rows a merge leaves empty
+## Rows an edit leaves without a cell
 
 A vertical merge is written as one continuing cell per row it reaches (§17.4.84), so a file can hold a row whose every cell continues a merge. The editor's rows hold only the cells that start in them, and a row needs at least one, so the importer keeps a table with such a row as a placeholder.
 
-A merge that would leave a row with no cell of its own therefore removes that row, and every cell reaching down through it spans one row less. This happens when whole rows are merged, and when cells merged from above already cover the columns beside the merged block. The row above takes the removed row's height added to its own (§17.4.80), always as `atLeast`: the texts of both now stand one above the other, and an `exact` height would cut them off. It stays a header row only where the removed row was one too, since a header row is repeated on every page (§17.4.49), and keeps its other properties.
+A merge or a deleted column that would leave a row with no cell of its own therefore removes that row, and every cell reaching down through it spans one row less. This happens when whole rows are merged, and when cells merged from above already cover the columns beside the merged block or the deleted columns. The row above takes the removed row's height added to its own (§17.4.80) and keeps its other properties. After a merge the texts of both rows stand one above the other, so the height is always written as `atLeast`, since an `exact` one would cut them off, and the row stays a header row only where the removed row was one too, since a header row is repeated on every page (§17.4.49). A deleted column moves no text, so there the height stays `exact` where both rows were, and a header row stays one.
 
 Observed 2026-12-22 against ECMA-376 5th edition, Part 1, §§17.4.49, 17.4.78, 17.4.80, 17.4.84.
