@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import type { EditorState } from "prosemirror-state";
+import type { EditorState, Transaction } from "prosemirror-state";
+import { CellSelection } from "prosemirror-tables";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LETTER_SECT_PR,
@@ -7,7 +8,7 @@ import {
   makeNotesDocx,
   NOTE_BODY,
 } from "../../__testing__/docx";
-import { runCommand, select } from "../../__testing__/editing";
+import { posOfText, runCommand, select } from "../../__testing__/editing";
 import { exportDocx } from "../../docx/exportDocx";
 import { importDocx } from "../../docx/importDocx";
 import { serializeParagraph } from "../../docx/serializeParagraph";
@@ -20,6 +21,7 @@ import {
 } from "../commands/formattingCommands";
 import { documentHasLocked, lockSelection } from "../commands/lockCommands";
 import { createEditorState, editorStateForSession } from "../createEditor";
+import { editRefusal } from "../editRefusal";
 import { docxKeymap } from "./keymap";
 import { isLinkPanelOpen } from "./linkPanel";
 import { requestedNote } from "./noteNavigation";
@@ -235,6 +237,217 @@ describe("Tab", () => {
     ).toBe(true);
     expect(dispatched).toBe(false);
     expect(state.doc.textContent).toBe("item");
+  });
+});
+
+describe("Tab in the last cell of a table", () => {
+  const cell = (text: string, tcPr = "", pPr = "") =>
+    `<w:tc>${tcPr}<w:p>${pPr}<w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+  const row = (...cells: string[]) => `<w:tr>${cells.join("")}</w:tr>`;
+  const table = (...rows: string[]) =>
+    '<w:tbl><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>' +
+    `${rows.join("")}</w:tbl>`;
+  const control = (settings: string, content: string) =>
+    `<w:sdt><w:sdtPr><w:id w:val="5"/>${settings}</w:sdtPr>` +
+    `<w:sdtContent>${content}</w:sdtContent></w:sdt>`;
+  const locked = (value: string, content: string) =>
+    control(`<w:lock w:val="${value}"/>`, content);
+
+  const firstRow = row(cell("a"), cell("b"));
+  const lastRow = row(cell("c"), cell("last"));
+
+  const openedTable = (block: string): EditorState =>
+    createEditorState(importDocx(makeDocx(`${block}<w:p/>`)).doc);
+
+  const caretIn = (state: EditorState, text: string) =>
+    select(state, posOfText(state.doc, text));
+
+  /** The text of each cell, row by row */
+  const rowsOf = (state: EditorState): string[][] => {
+    const rows: string[][] = [];
+    state.doc.descendants((node) => {
+      if (node.type.spec.tableRole !== "row") return true;
+      rows.push(node.children.map((child) => child.textContent));
+      return false;
+    });
+    return rows;
+  };
+
+  /** The row and the cell the caret stands in */
+  const caretCell = ({ selection: { $head } }: EditorState) =>
+    $head.depth < 3 ? null : [$head.index(-3), $head.index(-2)];
+
+  const cellPosition = (state: EditorState, text: string) =>
+    state.doc.resolve(posOfText(state.doc, text)).before(-1);
+
+  it("adds a row below and puts the caret in its first cell", () => {
+    const next = runCommand(
+      caretIn(openedTable(table(firstRow, lastRow)), "last"),
+      docxKeymap.Tab
+    );
+
+    expect(rowsOf(next)).toEqual([
+      ["a", "b"],
+      ["c", "last"],
+      ["", ""],
+    ]);
+    expect(caretCell(next)).toEqual([2, 0]);
+  });
+
+  it("asks for the new row to be scrolled into view", () => {
+    const dispatched: Transaction[] = [];
+    docxKeymap.Tab(
+      caretIn(openedTable(table(firstRow, lastRow)), "last"),
+      (tr) => dispatched.push(tr)
+    );
+    expect(dispatched.map((tr) => tr.scrolledIntoView)).toEqual([true]);
+  });
+
+  it("is taken back by one undo, caret included", () => {
+    const before = caretIn(openedTable(table(firstRow, lastRow)), "last");
+    const back = runCommand(
+      runCommand(before, docxKeymap.Tab),
+      docxKeymap["Mod-z"]
+    );
+
+    expect(back.doc.eq(before.doc)).toBe(true);
+    expect(back.selection.eq(before.selection)).toBe(true);
+  });
+
+  it("adds the row rather than changing the level of a list paragraph", () => {
+    const numbered =
+      '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>';
+    const before = caretIn(
+      openedTable(table(firstRow, row(cell("c"), cell("last", "", numbered)))),
+      "last"
+    );
+    const next = runCommand(before, docxKeymap.Tab);
+
+    expect(rowsOf(next)).toHaveLength(3);
+    expect(next.doc.nodeAt(cellPosition(next, "last"))).toEqual(
+      before.doc.nodeAt(cellPosition(before, "last"))
+    );
+  });
+
+  it("goes through every cell of a table whose last column is merged down first", () => {
+    const merged = table(
+      row(
+        cell("a"),
+        cell("tall", '<w:tcPr><w:vMerge w:val="restart"/></w:tcPr>')
+      ),
+      row(cell("low"), "<w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc>")
+    );
+    const moved = runCommand(
+      caretIn(openedTable(merged), "tall"),
+      docxKeymap.Tab
+    );
+    expect(rowsOf(moved)).toEqual([["a", "tall"], ["low"]]);
+    expect(caretCell(moved)).toEqual([1, 0]);
+
+    const added = runCommand(moved, docxKeymap.Tab);
+    expect(rowsOf(added)).toEqual([["a", "tall"], ["low"], ["", ""]]);
+    expect(caretCell(added)).toEqual([2, 0]);
+  });
+
+  it("adds one row below a selection of cells reaching the last one", () => {
+    const state = openedTable(table(firstRow, lastRow));
+    const selected = state.apply(
+      state.tr.setSelection(
+        CellSelection.create(
+          state.doc,
+          cellPosition(state, "a"),
+          cellPosition(state, "last")
+        )
+      )
+    );
+    const next = runCommand(selected, docxKeymap.Tab);
+
+    expect(rowsOf(next)).toEqual([
+      ["a", "b"],
+      ["c", "last"],
+      ["", ""],
+    ]);
+    expect(caretCell(next)).toEqual([2, 0]);
+  });
+
+  it("adds the row outside a control around the last row that can be typed in", () => {
+    const next = runCommand(
+      caretIn(
+        openedTable(table(firstRow, locked("sdtLocked", lastRow))),
+        "last"
+      ),
+      docxKeymap.Tab
+    );
+    expect(rowsOf(next)).toHaveLength(3);
+    expect(next.doc.child(0).child(2).attrs.sdtPrefix).toBeNull();
+  });
+
+  it.each([
+    [
+      "a lock around the table",
+      locked("sdtContentLocked", table(firstRow, lastRow)),
+    ],
+    [
+      "a lock around the last row",
+      table(firstRow, locked("sdtContentLocked", lastRow)),
+    ],
+    [
+      "a lock around the last cell",
+      table(firstRow, row(cell("c"), locked("contentLocked", cell("last")))),
+    ],
+    [
+      "a group around the last cell",
+      table(firstRow, row(cell("c"), control("<w:group/>", cell("last")))),
+    ],
+  ])("takes the key and changes nothing under %s", (_where, block) => {
+    const before = caretIn(openedTable(block), "last");
+    let after = before;
+    const handled = docxKeymap.Tab(before, (tr) => {
+      after = before.apply(tr);
+    });
+    expect(handled).toBe(true);
+    expect(after.doc.eq(before.doc)).toBe(true);
+    expect(after.selection.eq(before.selection)).toBe(true);
+  });
+
+  it("hands over a row a lock refuses, so that the application hears of it", () => {
+    const before = caretIn(
+      openedTable(locked("sdtContentLocked", table(firstRow, lastRow))),
+      "last"
+    );
+    const dispatched: Transaction[] = [];
+    docxKeymap.Tab(before, (tr) => dispatched.push(tr));
+
+    expect(dispatched.map((tr) => editRefusal(tr, before))).toEqual([
+      expect.objectContaining({
+        reason: "lock",
+        controls: [expect.objectContaining({ level: "block", id: 5 })],
+      }),
+    ]);
+  });
+
+  it("adds the row where the last cell opens only inside a control of a later paragraph", () => {
+    const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
+    const inner =
+      '<w:sdt><w:sdtPr><w:id w:val="6"/></w:sdtPr>' +
+      `<w:sdtContent>${run("open")}</w:sdtContent></w:sdt>`;
+    const grouped = control(
+      "<w:group/>",
+      `<w:tc><w:p>${run("last")}</w:p><w:p>${run("fixed")}${inner}</w:p></w:tc>`
+    );
+    const next = runCommand(
+      caretIn(openedTable(table(firstRow, row(cell("c"), grouped))), "last"),
+      docxKeymap.Tab
+    );
+    expect(rowsOf(next)).toHaveLength(3);
+  });
+
+  it("leaves Shift-Tab in the first cell to the browser", () => {
+    expect(
+      docxKeymap["Shift-Tab"](
+        caretIn(openedTable(table(firstRow, lastRow)), "a")
+      )
+    ).toBe(false);
   });
 });
 

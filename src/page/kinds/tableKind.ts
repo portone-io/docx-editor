@@ -9,7 +9,7 @@
 
 import type { Node as PMNode } from "prosemirror-model";
 import { Decoration, type EditorView } from "prosemirror-view";
-import { toRowFormat } from "../../model/format";
+import { repeatsHeader } from "../../model/format";
 import { editorAttributes } from "../../styles/classNames";
 import type { BlockKind, BreakCandidate } from "../blockKinds";
 
@@ -91,13 +91,9 @@ function unsafeBoundaries(rows: readonly RowEntry[]): ReadonlySet<number> {
   return unsafe;
 }
 
-function repeatsHeader(row: PMNode | undefined): boolean {
-  return toRowFormat(row?.attrs.format)?.repeatHeader === true;
-}
-
 function headerCount(rows: readonly RowEntry[]): number {
   let count = 0;
-  while (count < rows.length && repeatsHeader(rows[count]?.node)) {
+  while (count < rows.length && repeatsHeader(rows[count]?.node.attrs.format)) {
     count += 1;
   }
   return count;
@@ -112,7 +108,7 @@ function headerRowsOf(tableNode: PMNode, tablePos: number): readonly number[] {
   let offset = 0;
   for (let index = 0; index < tableNode.childCount; index += 1) {
     const row = tableNode.child(index);
-    if (!repeatsHeader(row)) break;
+    if (!repeatsHeader(row.attrs.format)) break;
     found.push(tablePos + 1 + offset);
     offset += row.nodeSize;
   }

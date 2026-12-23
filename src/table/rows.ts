@@ -21,11 +21,13 @@ import {
   selectedRect,
   tableNodeTypes,
 } from "prosemirror-tables";
-import { spanCount } from "../model/format";
+import { repeatsHeader, spanCount } from "../model/format";
 import {
+  bodyRowAttrs,
   colwidthOf,
   inheritCellAttrs,
   inheritRowAttrs,
+  type NodeAttrs,
   type TableGridMap,
   type TableRect,
 } from "./format";
@@ -93,6 +95,22 @@ function inheritedCell(
 }
 
 /**
+ * What the new row inherits from its reference row, less a header row's place in the header.
+ *
+ * Only the run of header rows a table opens with repeats on each page (ECMA-376 Part 1 §17.4.49),
+ * so a row put inside that run has to stay in it. Below the run it would grow the header instead
+ * of the body, and a table of header rows alone has no row a page can break before.
+ */
+function insertedRowAttrs(
+  reference: PMNode | null,
+  below: PMNode | null
+): NodeAttrs | null {
+  const attrs = inheritRowAttrs(reference);
+  if (!attrs || !repeatsHeader(attrs.format)) return attrs;
+  return repeatsHeader(below?.attrs.format) ? attrs : bodyRowAttrs(attrs);
+}
+
+/**
  * Inserts a new row at grid row `row` and returns that row's position.
  * If `row` equals the table's row count, the row is appended at the bottom.
  *
@@ -134,7 +152,11 @@ function insertRowWithFormat(
   }
 
   const rowType = tableNodeTypes(table.type.schema).row;
-  tr.insert(rowPos, rowType.create(inheritRowAttrs(referenceRow), cells));
+  const rowBelow = table.maybeChild(row);
+  tr.insert(
+    rowPos,
+    rowType.create(insertedRowAttrs(referenceRow, rowBelow), cells)
+  );
   return rowPos;
 }
 

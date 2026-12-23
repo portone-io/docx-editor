@@ -35,6 +35,7 @@ IME tests drive Chrome's real composition pipeline through CDP `Input.imeSetComp
 | `notesEditing.spec.ts` | Typing, formatting, and undo inside a footnote and an endnote, hangul composition across a relayout, every gesture that writes in front of the number a note is drawn by and every press that reaches for that place, in both kinds of note, the number kept when a note's text is deleted, Escape and a press on the number returning the caret, and note insertion from the right-click menu and the shortcuts |
 | `responsiveLayout.spec.ts` | Pagination and footnote placement held across window widths and zoom levels, the scroll room the scaled paper takes, horizontal scroll, responsive comments, and viewport-contained popovers |
 | `tableEditing.spec.ts` | Table-separator editing, pointer-based row resizing, and stable page-boundary previews |
+| `tableTab.spec.ts` | Tab in the last cell of a table adding a row and keeping the focus, in the body and in a footnote, the caret after an undo, the refusal a locked table reports, Arrow Down leaving a table, a table grown from its header row breaking across pages, and the ways the focus still leaves |
 | `numbering.spec.ts` | Marker-only character formatting and tab, space, and empty suffix spacing |
 | `tabs.spec.ts` | Tab insertion, formatting, caret and selection geometry, custom alignment, wrapping, links, and RTL layout |
 

@@ -699,6 +699,11 @@ export function toRowFormat(value: unknown): RowFormat | null {
   return format;
 }
 
+/** Whether a row of this format is repeated on every page its table reaches */
+export function repeatsHeader(format: unknown): boolean {
+  return toRowFormat(format)?.repeatHeader === true;
+}
+
 export function toCellFormat(value: unknown): CellFormat | null {
   if (!isRecord(value)) return null;
   const format: CellFormat = {};

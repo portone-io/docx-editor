@@ -6,14 +6,16 @@ import { chainCommands } from "prosemirror-commands";
 import { undoInputRule } from "prosemirror-inputrules";
 import { keydownHandler } from "prosemirror-keymap";
 import type { Attrs, Node as PMNode } from "prosemirror-model";
-import { type Command, Plugin } from "prosemirror-state";
-import { goToNextCell } from "prosemirror-tables";
+import { type Command, type EditorState, Plugin } from "prosemirror-state";
+import { goToNextCell, selectionCell } from "prosemirror-tables";
 import { canSplit } from "prosemirror-transform";
 import { splitParagraphAttrs } from "../../docx/cloning";
 import { toParagraphFormat } from "../../model/format";
 import { docxSchema } from "../../schema";
 import { isBlockControl } from "../../schema/controlAttrs";
+import { editShut, transactionAllowed } from "../../schema/guards";
 import type { NoteKind } from "../../schema/stories";
+import { buildAddRowAfterTransaction } from "../../table/rows";
 import {
   removeEmptyBlockControl,
   skipEmptyBlockControlAfter,
@@ -42,7 +44,8 @@ import {
 import { openLinkPanel } from "./linkPanel";
 
 const insertTabFromKeyboard: Command = (state, dispatch, view) => {
-  // The visible link card is the next browser tab stop for a selected link.
+  // Outside a table and a list, the visible link card is the next browser tab stop for a
+  // selected link. The commands ahead of this one take the key in those two.
   if (!state.selection.empty && activeLinkSpan(state)) return false;
   return insertTab(state, dispatch, view);
 };
@@ -55,6 +58,48 @@ function listLevelCommand(command: Command): Command {
     return true;
   };
 }
+
+/**
+ * The spots of a textblock where the guards can answer an insertion differently: its start, the
+ * end of each child, and inside each text, which a control opens apart from its edges.
+ */
+function insertionSpots(textblock: PMNode, start: number): number[] {
+  const spots = [start];
+  textblock.forEach((child, offset) => {
+    if (child.isText && child.nodeSize > 1) spots.push(start + offset + 1);
+    spots.push(start + offset + child.nodeSize);
+  });
+  return spots;
+}
+
+/** Whether text can be typed anywhere in the cell the selection reaches */
+function cellTakesTyping(state: EditorState): boolean {
+  const $cell = selectionCell(state);
+  const end = $cell.pos + ($cell.nodeAfter?.nodeSize ?? 0);
+  let open = false;
+  state.doc.nodesBetween($cell.pos, end, (node, pos) => {
+    if (open || !node.isTextblock) return !open;
+    open = insertionSpots(node, pos + 1).some(
+      (at) => !editShut(state, { kind: "insert", at })
+    );
+    return false;
+  });
+  return open;
+}
+
+/**
+ * Adds a row below a table's last cell and moves into it, for a Tab that found no next cell.
+ *
+ * The key counts as handled even where no row is added: left to the browser it moves the focus
+ * out of the editor, and what is typed next is lost.
+ */
+const addRowPastLastCell: Command = (state, dispatch) => {
+  const tr = buildAddRowAfterTransaction(state);
+  if (!tr) return false;
+  // A row the guards refuse is dispatched too, so that the application is told as for any edit
+  if (!transactionAllowed(tr, state) || cellTakesTyping(state)) dispatch?.(tr);
+  return true;
+};
 
 /**
  * Splits the paragraph on Enter.
@@ -221,10 +266,11 @@ export const docxKeymap: Record<string, Command> = {
   "Mod-k": openLinkPanel,
   [NOTE_KEYS.footnote]: insertFootnote,
   [NOTE_KEYS.endnote]: insertEndnote,
-  // Inside a table, moving between cells comes first (Word does the same).
+  // Inside a table, moving between cells comes first, and past the last one a row is added.
   // In a list paragraph outside a table it shifts the level; an ordinary paragraph gets a document tab.
   Tab: chainCommands(
     goToNextCell(1),
+    addRowPastLastCell,
     listLevelCommand(increaseListLevel),
     insertTabFromKeyboard
   ),

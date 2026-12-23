@@ -9,7 +9,8 @@
 
 import type { Node as PMNode } from "prosemirror-model";
 import { CLONE_POLICIES } from "../docx/cloning";
-import type { GridRect } from "../docx/tableFormatting";
+import { type GridRect, withoutRepeatedHeader } from "../docx/tableFormatting";
+import { toRowFormat } from "../model/format";
 
 export type NodeAttrs = Record<string, unknown>;
 
@@ -60,4 +61,14 @@ export function inheritCellAttrs(
  */
 export function inheritRowAttrs(row: PMNode | null): NodeAttrs | null {
   return row ? CLONE_POLICIES.tableRow.attrs(row, "copy") : null;
+}
+
+/** The attrs of a row with its place among the table's header rows taken away */
+export function bodyRowAttrs(attrs: NodeAttrs): NodeAttrs {
+  const { trPr, format } = attrs;
+  return {
+    ...attrs,
+    trPr: typeof trPr === "string" ? withoutRepeatedHeader(trPr) : trPr,
+    format: toRowFormat({ ...toRowFormat(format), repeatHeader: false }),
+  };
 }
