@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { parseAttrs, readTag, rootTagAt } from "./tagScan";
+import { annotationTags, parseAttrs, readTag, rootTagAt } from "./tagScan";
 
 describe("readTag", () => {
   it("steps over a > inside a quoted attribute", () => {
@@ -78,6 +78,25 @@ describe("parseAttrs", () => {
     expect(parseAttrs('w:val="a&unknown;b"')).toBeNull();
     expect(parseAttrs('w:val="a&#xD800;"')).toBeNull();
     expect(parseAttrs("w:val")).toBeNull();
+  });
+});
+
+describe("annotationTags", () => {
+  const marker = "commentRangeEnd";
+  const spans = (xml: string) =>
+    annotationTags(xml, new Set([marker])).map(({ id, from, to }) => [
+      id,
+      xml.slice(from, to),
+    ]);
+
+  it("reads one holding others of its name to its own end, and lists it alone", () => {
+    const outer = `<w:${marker} w:id="1"><w:${marker} w:id="2"/><w:${marker} w:id="3"></w:${marker}></w:${marker} >`;
+    const after = `<w:${marker} w:id="4"/>`;
+
+    expect(spans(`<w:p>${outer}${after}</w:p>`)).toEqual([
+      ["1", outer],
+      ["4", after],
+    ]);
   });
 });
 

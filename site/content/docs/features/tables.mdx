@@ -20,6 +20,12 @@ Deleting a column also removes any row left with no cell of its own; the row abo
 A new table is as wide as a line of body text in its section.
 A table inside a table cell is preserved rather than edited.
 
+The cells a file holds under a vertical merge are not shown on the page, and stay in the file as they came, with any text, borders, and shading of their own.
+Formatting the merged cell formats them too.
+Splitting the merged cell removes them, and each cell that comes out looks like the merged one.
+Merging it with other cells keeps the ones under the first of those cells and removes the rest.
+A row that is deleted, or that goes with a merge or a deleted column, takes the ones in it along, and deleting the first row of the merge removes the one in the row below, where the merged cell now stands.
+
 ## Table styles
 
 A table style is displayed, including its header row, closing row, edge columns, corners, and
@@ -33,21 +39,20 @@ A row added below the header rows is a body row, so it is not repeated.
 
 ## Limitations
 
-Editing any cell of a table rewrites the cells that continue a vertical merge: they lose their own
-contents and take the starting cell's properties, its shading and borders among them.
-An untouched table keeps them.
+A merged cell is drawn from its top cell alone, so a border the file put only on a cell under it, such as the bottom edge of the merge, is kept but not shown.
+
+Pasting a table, or dragging cells out of one, gives the merges that land there empty cells underneath, not the ones the file held.
 
 A style's first-column formatting overrides its header-row formatting where both apply, so the
 top-left cell can look different from Word. A corner-specific format overrides both.
 
 A table wider than the sheet is drawn shrunk to fit; the saved file keeps its width.
 
-A table is shown as a placeholder when its rows cannot be read, or when a bookmark or similar
-marker sits right after a cell that continues a vertical merge.
+A table is shown as a placeholder when its rows cannot be read.
 A row wrapped in a content control is read, and the control is kept around that row.
 A row wrapped in custom XML or in a tracked change, and a content control holding more than one row, still make the table a placeholder.
 Other markers between rows or cells are kept, and the table stays editable.
-Deleting a row or column, or merging whole rows, is unavailable when it would remove such a marker.
+Deleting a row or column, or merging whole rows, is unavailable when it would remove such a marker, or only one end of a bookmark that starts or ends in a cell under a vertical merge; splitting that merge is unavailable too.
 
 Tab adds no row where a lock keeps the table from taking one, or where the last cell itself is locked; the caret stays where it is.
 

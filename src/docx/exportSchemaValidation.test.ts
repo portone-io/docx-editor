@@ -1016,9 +1016,6 @@ const REBUILD_DROPS: Readonly<
   "google-docs-export.docx": {
     paragraph: [],
     table: [
-      // The paragraph of each cell continuing a vertical merge, which the writer writes empty
-      `${MAIN_PART}: ${strayParaId}`,
-      `${MAIN_PART}: ${strayParaId}`,
       // The width the producer wrote with a decimal point, written back as an integer
       `${MAIN_PART}: ${notAMeasurement("w:tblW", "9026.0")}`,
     ],

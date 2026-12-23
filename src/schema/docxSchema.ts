@@ -51,6 +51,11 @@ import {
   tableStyle,
 } from "../styles/inlineStyle";
 import {
+  type ContinuedCell,
+  continuesMerge,
+  toContinuedCells,
+} from "./continuedCells";
+import {
   controlAttrSpecs,
   controlAttrsFromDom,
   controlClassName,
@@ -88,6 +93,12 @@ function parseInt10(value: string | null, fallback: number): number {
   if (value === null) return fallback;
   const parsed = Number.parseInt(value, 10);
   return Number.isNaN(parsed) ? fallback : parsed;
+}
+
+/** Reads back a number that may be absent, which an attribute holding none reads as */
+function integerOf(value: string | null): number | null {
+  const parsed = Number.parseInt(value ?? "", 10);
+  return Number.isNaN(parsed) ? null : parsed;
 }
 
 /** Reads back column widths recorded in the `1000,1500` form */
@@ -150,6 +161,22 @@ function repliesHoldTheirXml(value: unknown): boolean {
       acceptRawXml(ANY_ELEMENT, text(reply.extensionXml) ?? null) !== false
     );
   });
+}
+
+/** The continuing cells a drawn cell carries, and `false` where one is not a cell the file could hold */
+function continuedCellsFrom(
+  dom: HTMLElement
+): readonly ContinuedCell[] | null | false {
+  const cells = toContinuedCells(parseJson(dom.getAttribute("data-continued")));
+  if (cells.length === 0) return null;
+  return cells.every(
+    ({ xml, trailingXml }) =>
+      acceptRawXml(ELEMENT("tc"), xml) !== false &&
+      continuesMerge(xml) &&
+      acceptRawXml(ANY_ELEMENTS, trailingXml) !== false
+  )
+    ? cells
+    : false;
 }
 
 /**
@@ -504,6 +531,8 @@ export const docxSchema = new Schema({
       content: "tableCell+",
       tableRole: "row",
       attrs: {
+        /** What `continuedCells` names this row by, and null for a row no such cell was read in */
+        key: { default: null },
         /** The attribute string of the `<w:tr>` opening tag */
         trAttrs: { default: null },
         /** The whole `<w:tblPrEx>...</w:tblPrEx>` XML, carried along without being read */
@@ -534,6 +563,7 @@ export const docxSchema = new Schema({
               editorClassNames.rowLocked
             ),
             style: rowStyle(format),
+            "data-key": numberText(node.attrs.key),
             "data-trattrs": text(node.attrs.trAttrs),
             "data-tblprex": text(node.attrs.tblPrEx),
             "data-trpr": text(node.attrs.trPr),
@@ -566,6 +596,7 @@ export const docxSchema = new Schema({
               return false;
             }
             return {
+              key: integerOf(dom.getAttribute("data-key")),
               trAttrs,
               tblPrEx,
               trPr,
@@ -581,7 +612,7 @@ export const docxSchema = new Schema({
     /**
      * A vertically merged cell exists only as the one cell that starts the merge, and
      * `rowspan` counts how many rows it covers.
-     * The empty cells on the continuing rows are rebuilt on export.
+     * The cells the file wrote on the continuing rows are carried in `continuedCells`.
      */
     tableCell: {
       content: "block+",
@@ -607,6 +638,8 @@ export const docxSchema = new Schema({
         ...controlAttrSpecs(WRAPPED_CONTROL_ATTRS),
         /** The markers that stood between this cell and the next one, under the row */
         trailingXml: { default: null },
+        /** The cells the vertical merge starting here continues in (`./continuedCells`) */
+        continuedCells: { default: null },
       },
       toDOM(node) {
         const format = toCellFormat(node.attrs.format);
@@ -632,6 +665,7 @@ export const docxSchema = new Schema({
             "data-fmt": formatJson(format),
             ...controlToDom(control),
             "data-trailing": text(node.attrs.trailingXml),
+            "data-continued": formatJson(node.attrs.continuedCells),
           },
           0,
         ];
@@ -644,11 +678,13 @@ export const docxSchema = new Schema({
             const tcPr = rawXml(dom, "data-tcpr", ELEMENT("tcPr"));
             const sdtPrefix = rawXml(dom, PREFIX_DOM_ATTR, SDT_PREFIX);
             const trailingXml = rawXml(dom, "data-trailing", ANY_ELEMENTS);
+            const continuedCells = continuedCellsFrom(dom);
             if (
               tcAttrs === false ||
               tcPr === false ||
               sdtPrefix === false ||
-              trailingXml === false
+              trailingXml === false ||
+              continuedCells === false
             ) {
               return false;
             }
@@ -664,6 +700,7 @@ export const docxSchema = new Schema({
               format: toCellFormat(parseJson(dom.getAttribute("data-fmt"))),
               ...controlAttrsFromDom(WRAPPED_CONTROL_ATTRS, dom, sdtPrefix),
               trailingXml,
+              continuedCells,
             };
           },
         },

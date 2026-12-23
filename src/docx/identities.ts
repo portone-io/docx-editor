@@ -30,6 +30,7 @@ import { DocxExportError, type DocxExportErrorCode } from "../ooxml/errors";
 import { qualify } from "../ooxml/names";
 import { parseAttrs } from "../ooxml/tagScan";
 import { docxSchema } from "../schema";
+import { placeCells, withoutClaimedCells } from "../schema/continuedCells";
 import {
   type ControlAttrNames,
   controlAttrsOf,
@@ -266,6 +267,21 @@ export const controlRule: IdentityRule = {
 };
 
 /**
+ * A cell continuing a vertical merge belongs to the first merge carrying it (`placeCells`). The
+ * writer settles that within one table; a table further down carrying the same cell gives it up
+ * here.
+ */
+export const continuedCellRule: IdentityRule = {
+  name: "continuedCell",
+  visit(block, written) {
+    if (block.type !== docxSchema.nodes.table) return block;
+    const settled = withoutClaimedCells(block, written);
+    placeCells(settled, written);
+    return settled;
+  },
+};
+
+/**
  * In the order they apply to one block: the source rule first, so that a second claimant of a
  * block is already a rebuilt paragraph by the time the paragraph rule takes its identifier away.
  */
@@ -273,6 +289,7 @@ export const IDENTITY_RULES: readonly IdentityRule[] = [
   sourceBlockRule,
   paragraphIdRule,
   controlRule,
+  continuedCellRule,
 ];
 
 /** A block that cannot yield: what the export refuses it with, and where it stands in the document */

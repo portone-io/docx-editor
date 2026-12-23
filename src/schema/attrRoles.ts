@@ -65,6 +65,9 @@ export const NODE_ATTR_ROLES: AttrTable = {
     leadingXml: { role: "source", class: "preserved" },
   },
   tableRow: {
+    // Which row the continuing cells carried on `tableCell` are looked up by. The writer places
+    // them by it and never writes it
+    key: { role: "session", class: "identity" },
     trAttrs: { role: "source", class: "preserved" },
     tblPrEx: { role: "source", class: "preserved" },
     trPr: { role: "source", class: "preserved" },
@@ -99,6 +102,7 @@ export const NODE_ATTR_ROLES: AttrTable = {
     sdtTemporary: { role: "source", class: "derived" },
     sdtShowingPlaceholder: { role: "source", class: "derived" },
     trailingXml: { role: "source", class: "preserved" },
+    continuedCells: { role: "source", class: "preserved" },
   },
   sdtBlock: {
     srcId: { role: "session", class: "identity" },

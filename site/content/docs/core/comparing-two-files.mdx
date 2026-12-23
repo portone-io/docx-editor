@@ -82,5 +82,5 @@ The main part's relationships and `[Content_Types].xml` are not listed in `parts
 - Markup inside `w:tblGrid` beyond the column widths is not compared.
 - The size a picture's own transform states is not compared.
 - Table properties the model no longer needs are not compared.
-- A change inside a cell that continues a vertical merge is not detected.
+- A change to the text of a cell under a vertical merge, which no page shows, is reported as a formatting change of its table.
 - Two long texts rewritten throughout are reported as one removal and one addition between the parts they share at either end, rather than as the shortest edit.

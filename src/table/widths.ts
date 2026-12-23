@@ -7,6 +7,7 @@
 import type { Node as PMNode } from "prosemirror-model";
 import type { Transaction } from "prosemirror-state";
 import { TableMap } from "prosemirror-tables";
+import { resizeContinuedCells } from "../docx/continuedCells";
 import {
   spanCount,
   type TableWidth,
@@ -15,6 +16,7 @@ import {
   widthNumber,
   withWidthNumber,
 } from "../model/format";
+import { toContinuedCells } from "../schema/continuedCells";
 
 /** The value that stands for 100% in a percentage width */
 const PCT_FULL = 5000;
@@ -158,7 +160,7 @@ export function writeGridCols(
 
 /**
  * Fits the cell widths to the changed grid. Every cell records the new sum of the grid
- * columns it covers.
+ * columns it covers, and so does every cell its merge continues in.
  *
  * Only widths recorded in dxa are touched. A percentage is a ratio of the table width,
  * so it stays the same even when the grid moves, and a cell with no width (null) gets
@@ -178,16 +180,23 @@ export function rescaleCellWidths(
   // the position of a later cell.
   for (const pos of new Set(map.map)) {
     const cell = table.nodeAt(pos);
-    const width = cell ? toTableWidth(cell.attrs.tcW) : null;
-    if (!cell || !width || width.type !== "dxa") continue;
-
+    if (!cell) continue;
     const from = map.colCount(pos);
     const to = from + spanCount(cell.attrs.colspan);
-    const spanned = gridSpanWidth(gridCols, from, to, width.type);
-    if (spanned === null || spanned === width.twips) continue;
+    const spanned = gridSpanWidth(gridCols, from, to, "dxa");
+    if (spanned === null) continue;
+
+    const fitted = (width: TableWidth): TableWidth =>
+      width.type === "dxa" ? { type: "dxa", twips: spanned } : width;
+    const width = toTableWidth(cell.attrs.tcW);
+    const resized = width?.type === "dxa" && width.twips !== spanned;
+    const continued = toContinuedCells(cell.attrs.continuedCells);
+    const nextContinued = resizeContinuedCells(continued, fitted);
+    if (!resized && nextContinued === continued) continue;
     tr.setNodeMarkup(tablePos + 1 + pos, null, {
       ...cell.attrs,
-      tcW: { type: "dxa", twips: spanned },
+      ...(resized && { tcW: fitted(width) }),
+      ...(nextContinued !== continued && { continuedCells: nextContinued }),
     });
   }
 }

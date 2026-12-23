@@ -70,14 +70,21 @@ type CommentOnlyVerdict =
 
 The story is compared as this editor would write it, so two spellings of the same markup (attribute
 order, `100%` against `5000`, split runs) are accepted.
+A cell under a vertical merge is the exception: it is compared as it was written, so another
+spelling of the same thing there counts as a change.
 The comparison does not cover markup inside `w:tblGrid` beyond the column widths, the size a
 picture's own transform states, or table properties the model no longer needs.
-It also cannot detect changes inside cells that continue a vertical merge.
 Where integrity must hold to the byte, compare the parts yourself, after opening both files
 through the editor: a returned file whose original spelled the namespaces under other prefixes
 carries every markup part respelled, so a comparison against the original bytes differs throughout.
 
-Run the verifier on a package at least as new as the editor that wrote the file.
+Run the verifier on a package at least as new as the editor that wrote the file, except when you
+upgrade from 0.6.10 or earlier.
+Those versions of the editor drop what a file holds under a vertical merge, so a newer verifier
+answers `body-changed` for every file they return that has such a merge in a table that was
+commented on.
+Upgrade the page that shows the editor first, have open tabs reloaded, and then upgrade the server.
+
 Unreadable bytes throw `DocxImportError`.
 [Who may edit a comment](/docs/editor-api/comments-and-notes#who-may-edit-a-comment) describes the
 ownership rule the verdict holds to. Use an author name that is not already recorded for another

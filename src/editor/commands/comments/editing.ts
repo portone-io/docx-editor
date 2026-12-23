@@ -21,6 +21,10 @@ import {
   withoutStories,
 } from "../../../docx/story";
 import { docxSchema } from "../../../schema";
+import {
+  toContinuedCells,
+  withoutCommentMarkup,
+} from "../../../schema/continuedCells";
 import { guardedCommand } from "../../../schema/guards";
 import { isCommentNode } from "../../../schema/protection";
 import { isWrapperType } from "../../../schema/wrappers";
@@ -487,13 +491,35 @@ function repliesOf(
   return replies;
 }
 
-/** The same transaction with the bodies of these comments taken off the document node */
-function dropBodies(ids: Iterable<string>): (tr: Transaction) => Transaction {
-  return (tr) =>
-    withoutStories(
+/** Takes the markers of these comments out of the cells continuing a vertical merge, which hold no nodes */
+function dropHiddenMarkers(tr: Transaction, ids: ReadonlySet<string>): void {
+  tr.doc.descendants((node, pos) => {
+    const continued = toContinuedCells(node.attrs.continuedCells);
+    const continuedCells = withoutCommentMarkup(
+      continued,
+      (id) => id !== null && ids.has(id)
+    );
+    if (continuedCells !== continued) {
+      tr.setNodeMarkup(pos, null, { ...node.attrs, continuedCells });
+    }
+    return !node.isTextblock;
+  });
+}
+
+/**
+ * The same transaction with what is left of these comments taken off the document: their bodies,
+ * and the markers no node stands for.
+ */
+function dropRemains(
+  ids: ReadonlySet<string>
+): (tr: Transaction) => Transaction {
+  return (tr) => {
+    dropHiddenMarkers(tr, ids);
+    return withoutStories(
       tr,
       Array.from(ids, (id) => storyKey("comment", id))
     );
+  };
 }
 
 /** Removes one reply while retaining its root comment and anchor. */
@@ -538,7 +564,7 @@ export function removeCommentReply(
           threadImported: false,
         };
       },
-      dropBodies(removedReplyIds)
+      dropRemains(removedReplyIds)
     )(state, dispatch);
   };
 }
@@ -572,7 +598,7 @@ export function removeComment(id: string): Command {
     for (const marker of positions.sort((a, b) => b.pos - a.pos)) {
       transaction.delete(marker.pos, marker.pos + marker.size);
     }
-    return dropBodies(bodies)(transaction);
+    return dropRemains(bodies)(transaction);
   });
 }
 

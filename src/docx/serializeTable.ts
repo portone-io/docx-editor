@@ -2,112 +2,27 @@
  * Rebuilds an edited table back into OOXML.
  *
  * The editor model holds a vertical merge as a single `rowspan` on the starting cell, but docx has to
- * write an empty cell out on every continuing row. Those empty cells are recreated here.
+ * write a cell out on every continuing row. The one the file wrote there goes back out as it came,
+ * and a row the merge has reached since then is given an empty one.
  *
  * A cell's `<w:tcPr>` is taken from the original with only the merge counts and the width swapped in.
  * That way, when a horizontal merge shrinks from two cells to one, the `w:gridSpan` goes away with it.
  */
 
 import type { Node as PMNode } from "prosemirror-model";
-import {
-  spanCount,
-  type TableWidth,
-  toGridCols,
-  toTableWidth,
-  widthNumber,
-} from "../model/format";
-import { elementXml, openTagXml, type XmlAttr } from "../ooxml/element";
+import { spanCount, toGridCols, toTableWidth } from "../model/format";
+import { elementXml, openTagXml } from "../ooxml/element";
 import { DocxExportError } from "../ooxml/errors";
 import { wName } from "../ooxml/names";
-import {
-  innerXml,
-  type Props,
-  parseProps,
-  propsChild,
-  renderProps,
-  setChild,
-} from "../ooxml/props";
-import { ST_MeasurementOrPercent, ST_TwipsMeasure } from "../ooxml/simpleTypes";
+import { propsChild, renderProps, setChild } from "../ooxml/props";
+import { ST_TwipsMeasure } from "../ooxml/simpleTypes";
+import { type PlacedCell, placeCells } from "../schema/continuedCells";
+import { continuedCellXml } from "./continuedCells";
 import type { ExportRefs } from "./exportRefs";
 import { sdtXml } from "./sdt";
 import { rawAttrsOf } from "./serializeParagraph";
 import type { BlockWriter } from "./serializeSdtBlock";
-
-/** Splits the original formatting fragment up by child. With no fragment, we start from an empty one */
-function propsOf(xml: unknown, tag: string): Props {
-  if (typeof xml !== "string") return { tag, attrs: null, children: [] };
-  const parsed = parseProps(xml);
-  // We stop rather than quietly throwing away formatting we could not make out
-  if (!parsed) {
-    throw new DocxExportError("malformed-xml", `${tag} cannot be rewritten`);
-  }
-  return parsed;
-}
-
-/**
- * An element whose attributes the model decides, keeping whatever stood inside the one it replaces.
- *
- * These elements carry attributes alone in the schema, so what a producer put inside is nothing
- * this package models. It is still content the file arrived with, and a rebuilt block that quietly
- * dropped it would be a block the verifier (`./storyProjection`) cannot see all of.
- */
-function modelled(
-  name: string,
-  attrs: readonly XmlAttr[],
-  replacing: string | undefined
-): string {
-  const inner = replacing === undefined ? "" : innerXml(replacing);
-  return elementXml(wName(name), attrs, inner === "" ? [] : [inner]);
-}
-
-/**
- * The number a width goes out as.
- *
- * A width that carries no number, and one no whole count can record, both go out with the 0 Word
- * writes in its place. Word counts a `dxa` width in whole twips and a `pct` one in whole fiftieths,
- * so a number that arrived with a fraction is rounded rather than written down as it stands.
- */
-function widthText(width: TableWidth): string {
-  const value = widthNumber(width);
-  if (value === null || !Number.isFinite(value)) return "0";
-  return (
-    ST_MeasurementOrPercent.format({
-      kind: "number",
-      value: Math.round(value),
-    }) ?? "0"
-  );
-}
-
-function widthXml(
-  name: string,
-  width: TableWidth,
-  replacing: string | undefined
-): string {
-  return modelled(
-    name,
-    [
-      [wName("w"), widthText(width)],
-      [wName("type"), width.type],
-    ],
-    replacing
-  );
-}
-
-/**
- * Rewrites the child that records the width with the value the model holds.
- *
- * If the model holds no width (that is, a width we failed to read), the original is left untouched.
- * That way a width whose meaning we do not know survives editing unchanged.
- */
-function withWidth(
-  props: Props,
-  name: "tblW" | "tcW",
-  width: TableWidth | null
-): Props {
-  if (!width) return props;
-  const replacing = propsChild(props.children, name)?.xml;
-  return setChild(props, name, widthXml(name, width, replacing));
-}
+import { gridSpanXml, modelled, propsOf, withWidth } from "./tableProps";
 
 function tablePropsXml(table: PMNode): string {
   const props = propsOf(table.attrs.tblPr, "w:tblPr");
@@ -148,23 +63,13 @@ function tableGridXml(table: PMNode): string {
   return elementXml(wName("tblGrid"), [], [cols + gridChange]);
 }
 
-type CellRole = "start" | "continue";
-
-function cellPropsXml(cell: PMNode, role: CellRole): string {
+function cellPropsXml(cell: PMNode, role: PlacedCell["role"]): string {
   const props = propsOf(cell.attrs.tcPr, "w:tcPr");
   const colspan = spanCount(cell.attrs.colspan);
   const rowspan = spanCount(cell.attrs.rowspan);
 
-  const gridSpan =
-    colspan > 1
-      ? modelled(
-          "gridSpan",
-          [[wName("val"), `${colspan}`]],
-          propsChild(props.children, "gridSpan")?.xml
-        )
-      : null;
-  // A continuing cell is written from the starting cell's properties, so it has nothing of its
-  // own to keep, and keeping the starting cell's would copy it down the whole merge
+  // A continuing cell made here is written from the starting cell's properties, so it has nothing
+  // of its own to keep, and keeping the starting cell's would copy it down the whole merge
   const vMerge =
     role === "continue"
       ? elementXml(wName("vMerge"), [])
@@ -176,7 +81,7 @@ function cellPropsXml(cell: PMNode, role: CellRole): string {
           )
         : null;
 
-  const spanned = setChild(props, "gridSpan", gridSpan);
+  const spanned = setChild(props, "gridSpan", gridSpanXml(props, colspan));
   const merged = setChild(spanned, "vMerge", vMerge);
   const width = toTableWidth(cell.attrs.tcW);
   return renderProps(withWidth(merged, "tcW", width));
@@ -202,85 +107,56 @@ function wrapInSdt(xml: string, node: PMNode): string {
   return typeof prefix === "string" ? sdtXml(prefix, xml) : xml;
 }
 
-function cellXml(
+/**
+ * A cell the model holds, inside whatever wrapped it, with the markers that stood after it.
+ *
+ * Both belong to the cell alone, so the cells made for the rows its merge continues into carry
+ * neither.
+ */
+function startCellXml(
   cell: PMNode,
-  role: CellRole,
   refs: ExportRefs,
   writeBlock: BlockWriter
 ): string {
-  // A continuing cell only holds the spot, so it carries a single empty paragraph
-  const body =
-    role === "continue"
-      ? elementXml(wName("p"), [])
-      : cell.children.map((block) => writeBlock(block, refs)).join("");
   const xml =
     openTagXml(wName("tc"), rawAttrsOf(cell.attrs.tcAttrs)) +
-    cellPropsXml(cell, role) +
-    body +
+    cellPropsXml(cell, "start") +
+    cell.children.map((block) => writeBlock(block, refs)).join("") +
     "</w:tc>";
-  // The markers this cell carries stood after the cell itself, outside whatever wrapped it, and
-  // only where the cell itself stands: a continuing cell is a fresh one and carries none. The
-  // wrapper is the cell's own for the same reason, so the cells rebuilt on the continuing rows of
-  // a vertical merge carry neither
-  return role === "start"
-    ? wrapInSdt(xml, cell) + markerXml(cell, "trailingXml")
-    : xml;
+  return wrapInSdt(xml, cell) + markerXml(cell, "trailingXml");
 }
 
-interface Placed {
-  cell: PMNode;
-  role: CellRole;
+/** A continuing cell for a row the file wrote none in, which only holds the spot */
+function madeContinuedCellXml(cell: PMNode): string {
+  return (
+    openTagXml(wName("tc"), rawAttrsOf(cell.attrs.tcAttrs)) +
+    cellPropsXml(cell, "continue") +
+    elementXml(wName("p"), []) +
+    "</w:tc>"
+  );
 }
 
-/** A merged cell that continues into the rows below */
-interface Covering {
-  column: number;
-  colspan: number;
-  cell: PMNode;
-  rowsLeft: number;
-}
-
-/**
- * Fills in the cells to be placed on one row, starting from the left.
- * Where a merged cell has come down from above, a continuing cell goes into that spot.
- */
-function placeRow(row: PMNode, covering: Covering[]): Placed[] {
-  const placed: Placed[] = [];
-  let column = 0;
-  let next = 0;
-
-  for (;;) {
-    const cover = covering.find(
-      (entry) => entry.column === column && entry.rowsLeft > 0
-    );
-    if (cover) {
-      placed.push({ cell: cover.cell, role: "continue" });
-      cover.rowsLeft -= 1;
-      column += cover.colspan;
-      continue;
-    }
-    if (next >= row.childCount) break;
-    const cell = row.child(next);
-    next += 1;
-    const colspan = spanCount(cell.attrs.colspan);
-    const rowspan = spanCount(cell.attrs.rowspan);
-    placed.push({ cell, role: "start" });
-    if (rowspan > 1) {
-      covering.push({ column, colspan, cell, rowsLeft: rowspan - 1 });
-    }
-    column += colspan;
+function placedCellXml(
+  placed: PlacedCell,
+  refs: ExportRefs,
+  writeBlock: BlockWriter
+): string {
+  if (placed.role === "start") {
+    return startCellXml(placed.cell, refs, writeBlock);
   }
-  return placed;
+  return placed.continued === null
+    ? madeContinuedCellXml(placed.cell)
+    : continuedCellXml(placed.continued, spanCount(placed.cell.attrs.colspan));
 }
 
 function rowXml(
   row: PMNode,
-  covering: Covering[],
+  placed: readonly PlacedCell[],
   refs: ExportRefs,
   writeBlock: BlockWriter
 ): string {
-  const cells = placeRow(row, covering)
-    .map((placed) => cellXml(placed.cell, placed.role, refs, writeBlock))
+  const cells = placed
+    .map((cell) => placedCellXml(cell, refs, writeBlock))
     .join("");
   const tblPrEx: unknown = row.attrs.tblPrEx;
   const trPr: unknown = row.attrs.trPr;
@@ -308,12 +184,12 @@ export function serializeTable(
   refs: ExportRefs,
   writeBlock: BlockWriter
 ): string {
-  const covering: Covering[] = [];
+  const { rows: placed, overlong } = placeCells(table);
   const rows = table.children
-    .map((row) => rowXml(row, covering, refs, writeBlock))
+    .map((row, index) => rowXml(row, placed[index], refs, writeBlock))
     .join("");
   // A merge left over unconsumed means the grid is out of alignment, so we do not let it pass quietly
-  if (covering.some((entry) => entry.rowsLeft > 0)) {
+  if (overlong) {
     throw new DocxExportError(
       "invalid-table",
       "a vertical merge in the table reaches past the last row"

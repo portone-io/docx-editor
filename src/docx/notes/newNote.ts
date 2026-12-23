@@ -9,6 +9,7 @@ import { Fragment, type Node as PMNode } from "prosemirror-model";
 import { elementXml } from "../../ooxml/element";
 import { wName } from "../../ooxml/names";
 import { docxSchema } from "../../schema";
+import { withoutContinuedCells } from "../../schema/continuedCells";
 import {
   NOTE_KINDS,
   type NoteKind,
@@ -176,10 +177,11 @@ function copiedBlock(node: PMNode, session: SessionStore | null): PMNode {
       ? node
       : node.type.create({ ...node.attrs, xml, srcId: null }, null, node.marks);
   }
+  const copied = withoutContinuedCells(node);
   const attrs =
-    node.attrs.srcId === undefined || node.attrs.srcId === null
-      ? node.attrs
-      : { ...node.attrs, srcId: null };
+    copied.srcId === undefined || copied.srcId === null
+      ? copied
+      : { ...copied, srcId: null };
   return node.type.create(
     attrs,
     Fragment.fromArray(

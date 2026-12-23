@@ -1,6 +1,7 @@
 /**
  * Imports one OOXML table, converting vertical merge continuations to rowspans and layering style
- * values for display. Unsupported grids return null so the caller can preserve their source XML.
+ * values for display. The cells a merge continues in are kept as the file wrote them on the cell it
+ * starts at. Unsupported grids return null so the caller can preserve their source XML.
  */
 
 import type { Node as PMNode } from "prosemirror-model";
@@ -9,9 +10,11 @@ import {
   attrString,
   childByLocalName,
   elementChildren,
+  serializeCarriedXml,
   serializeXml,
 } from "../ooxml/xml";
 import { docxSchema } from "../schema";
+import type { ContinuedCell } from "../schema/continuedCells";
 import {
   type ControlFacts,
   controlAttrs,
@@ -59,6 +62,7 @@ import {
   type TableCellSources,
   tblStyleIdOf,
 } from "./tableFormatting";
+import { nextKey } from "./wrappers";
 
 type VerticalMerge = "restart" | "continue" | null;
 
@@ -80,6 +84,8 @@ interface RawCell {
 
 interface RawRow {
   el: Element;
+  /** What the continuing cells of this row are found by, and null for a row holding none */
+  key: number | null;
   tblPrEx: Element | null;
   cells: RawCell[];
   /** The content control the file put around the whole row, or null where none did */
@@ -90,7 +96,7 @@ interface RawRow {
   trailingXml: string | null;
 }
 
-/** One cell to be built. Its rowspan grows as the continuing cells are counted */
+/** One cell to be built. Its rowspan grows as the continuing cells are taken onto it */
 interface CellDraft {
   el: Element;
   /** The row and the column the cell starts at, which is what tells it where its lines come from */
@@ -100,6 +106,7 @@ interface CellDraft {
   rowspan: number;
   control: WrappedControl | null;
   trailingXml: string | null;
+  continued: ContinuedCell[];
 }
 
 /**
@@ -163,8 +170,9 @@ function readSdtSingle(el: Element, localName: string): WrappedNode | null {
 
 /**
  * A cell that starts a vertical merge is a cell of the model in its own right, and `serializeTable`
- * puts its wrapper back around it. The cells that only continue the merge are created fresh on
- * export instead, and a wrapper of their own could not be recreated for them.
+ * puts its wrapper back around it. A cell that only continues the merge has no node a lock could be
+ * read off, so an edit to the merge would reach past what its control says, and the table is stood
+ * down instead.
  */
 function readSdtCell(el: Element): WrappedNode | null {
   const cell = readSdtSingle(el, "tc");
@@ -180,23 +188,6 @@ function readSdtCell(el: Element): WrappedNode | null {
  */
 function readSdtRow(el: Element): WrappedNode | null {
   return readSdtSingle(el, "tr");
-}
-
-/**
- * Hangs the markers gathered so far off the cell they stood after. false when there is no cell to
- * hang them on.
- *
- * The cells that only continue a vertical merge are made fresh on export rather than written from
- * a node of the model, so a marker standing after one has nowhere to go back to and the table is
- * stood down instead of quietly losing it.
- */
-function trailCell(cells: RawCell[], gathered: string[]): boolean {
-  const xml = takeGathered(gathered);
-  if (xml === null) return true;
-  const last = cells.at(-1);
-  if (!last || last.vMerge === "continue") return false;
-  last.trailingXml = (last.trailingXml ?? "") + xml;
-  return true;
 }
 
 /**
@@ -224,8 +215,9 @@ function readRow(el: Element, control: WrappedControl | null): RawRow | null {
     const sdt = child.localName === "sdt" ? readSdtCell(child) : null;
     if (!sdt && child.localName !== "tc") return null;
     // What stood ahead of the first cell belongs to the row; the rest to the cell before it
-    if (cells.length === 0) leadingXml = takeGathered(gathered);
-    else if (!trailCell(cells, gathered)) return null;
+    const previous = cells.at(-1);
+    if (previous) previous.trailingXml = takeGathered(gathered);
+    else leadingXml = takeGathered(gathered);
     const tc = sdt ? sdt.el : child;
     const tcPr = childByLocalName(tc, "tcPr");
     cells.push({
@@ -236,8 +228,13 @@ function readRow(el: Element, control: WrappedControl | null): RawRow | null {
       trailingXml: null,
     });
   }
-  if (cells.length === 0 || !trailCell(cells, gathered)) return null;
-  return { el, tblPrEx, cells, control, leadingXml, trailingXml: null };
+  const last = cells.at(-1);
+  if (!last) return null;
+  last.trailingXml = takeGathered(gathered);
+  const key = cells.some((cell) => cell.vMerge === "continue")
+    ? nextKey("tableRow", el)
+    : null;
+  return { el, key, tblPrEx, cells, control, leadingXml, trailingXml: null };
 }
 
 interface TableParts {
@@ -315,7 +312,7 @@ function readTableParts(el: Element): TableParts | null {
 }
 
 /**
- * Counts the continuing cells and turns them into rowspans.
+ * Takes each continuing cell onto the one its merge starts at, whose rowspan counts them.
  * Returns, per row, the sequence of cells to build; null if the grid does not add up.
  */
 function resolveVerticalMerges(
@@ -337,6 +334,14 @@ function resolveVerticalMerges(
         // With no cell to continue from, or with a different width, it cannot be moved onto a rectangular grid
         if (!chain || chain.colspan !== cell.gridSpan) return null;
         chain.rowspan += 1;
+        if (row.key !== null) {
+          chain.continued.push({
+            row: row.key,
+            column: col,
+            xml: serializeCarriedXml(cell.el),
+            trailingXml: cell.trailingXml,
+          });
+        }
         next.set(col, chain);
       } else {
         const draft: CellDraft = {
@@ -347,6 +352,7 @@ function resolveVerticalMerges(
           rowspan: 1,
           control: cell.control,
           trailingXml: cell.trailingXml,
+          continued: [],
         };
         rowDrafts.push(draft);
         if (cell.vMerge === "restart") next.set(col, draft);
@@ -440,6 +446,7 @@ function buildCell(
       format: readCellFormat(tcPr, defaults),
       ...controlAttrs(WRAPPED_CONTROL_ATTRS, draft.control ?? NO_CONTROL),
       trailingXml: draft.trailingXml,
+      continuedCells: draft.continued.length > 0 ? draft.continued : null,
     },
     blocks
   );
@@ -467,6 +474,7 @@ function buildRow(
   const trPr = childByLocalName(row.el, "trPr");
   return docxSchema.nodes.tableRow.create(
     {
+      key: row.key,
       trAttrs: attrString(row.el),
       tblPrEx: row.tblPrEx ? serializeXml(row.tblPrEx) : null,
       trPr: trPr ? serializeXml(trPr) : null,

@@ -65,6 +65,56 @@ export function readTag(source: string, lt: number): Tag | null {
   return null;
 }
 
+/** One end of a range, or a reference to something annotated, where it stands in a fragment */
+export interface AnnotationTag {
+  /** The local name of the element */
+  name: string;
+  id: string | null;
+  from: number;
+  to: number;
+}
+
+/** The value of the `id` attribute of the tag at this spot, whatever prefix it was written under */
+function idOf(xml: string, tag: Tag): string | null {
+  const last = tag.end - (tag.kind === "empty" ? 2 : 1);
+  const attrs = parseAttrs(xml.slice(tag.nameEnd, last).trim()) ?? [];
+  return attrs.find(([key]) => /(^|:)id$/.test(key))?.[1] ?? null;
+}
+
+/**
+ * The elements of these local names the fragment holds, in the order written.
+ *
+ * One standing inside another is part of the outer one and is not listed beside it.
+ */
+export function annotationTags(
+  xml: string,
+  names: ReadonlySet<string>
+): AnnotationTag[] {
+  const found: AnnotationTag[] = [];
+  let open: Omit<AnnotationTag, "to"> | null = null;
+  let depth = 0;
+  for (let lt = xml.indexOf("<"); lt !== -1; ) {
+    const tag = readTag(xml, lt);
+    if (tag === null) break;
+    if (open === null) {
+      const name = tag.name.slice(tag.name.indexOf(":") + 1);
+      if (tag.kind !== "close" && names.has(name)) {
+        open = { name, id: idOf(xml, tag), from: lt };
+      }
+    }
+    if (open !== null) {
+      if (tag.kind === "open") depth += 1;
+      if (tag.kind === "close") depth -= 1;
+      if (depth === 0) {
+        found.push({ ...open, to: tag.end });
+        open = null;
+      }
+    }
+    lt = xml.indexOf("<", tag.end);
+  }
+  return found;
+}
+
 /**
  * Where the root element's opening tag starts, past the prolog.
  *
