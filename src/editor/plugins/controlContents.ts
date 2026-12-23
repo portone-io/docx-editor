@@ -25,6 +25,7 @@
 
 import { Mark, type Node as PMNode, type Slice } from "prosemirror-model";
 import {
+  type EditorState,
   Plugin,
   PluginKey,
   TextSelection,
@@ -63,7 +64,13 @@ import {
   wrappersOf,
 } from "../../schema/wrappers";
 import { documentFormatting } from "../documentStyles";
-import { formatSourceAt, ruledMarksAt, sameRun } from "../formatSource";
+import {
+  formatSourceAt,
+  placeholderIn,
+  runOf,
+  sameRun,
+  withRun,
+} from "../formatSource";
 
 /** Where the caret keeps writing into the controls it wrote into, while it stays there */
 type Continuing = {
@@ -171,13 +178,18 @@ interface Written {
   first: PMNode | null;
 }
 
-/** What was written where a run holding no characters gave the formatting, in the document that came out */
+/**
+ * What was written where a run holding no characters, or a control's placeholder, gave the
+ * formatting, in the document that came out
+ */
 interface Fill {
-  /** The runs holding no characters it filled, which go */
-  runs: StepRange;
+  /** The runs holding no characters it filled, which go. null where it took a placeholder's place */
+  runs: StepRange | null;
+  /** The run mark the placeholder wore, the only one that gives way. A rich paste brings another */
+  worn?: Mark | null;
   /** What was written */
   written: StepRange;
-  /** The run mark the runs gave, which it takes where `restyles` */
+  /** The run mark that was given, which it takes where `restyles` */
   run: Mark | null;
   /** Whether it takes that mark, rather than keeping the marks the caret was given on purpose */
   restyles: boolean;
@@ -220,7 +232,8 @@ function insertionOf(step: Step): Insertion | null {
 function writtenStretches(
   transactions: readonly Transaction[],
   continuing: Continuing,
-  storedBefore: readonly Mark[] | null
+  storedBefore: readonly Mark[] | null,
+  formatting: FormattingContext
 ): Writes {
   const maps: StepMap[] = transactions.flatMap((tr) => tr.mapping.maps);
   const writes: Writes = { written: [], filled: [] };
@@ -243,14 +256,15 @@ function writtenStretches(
         from,
         rest.map(insertion.from + insertion.slice.size, -1)
       );
-      const fill = stepFill(doc, insertion);
+      const fill = stepFill(doc, insertion, formatting);
       if (fill !== null) {
         const through = new Mapping(maps.slice(at));
         writes.filled.push({
-          runs: {
+          runs: fill.runs && {
             from: through.map(fill.runs.from, 1),
             to: through.map(fill.runs.to, -1),
           },
+          worn: fill.worn,
           written: { from, to: writtenTo },
           run: fill.run,
           restyles,
@@ -295,20 +309,25 @@ function pasted(tr: Transaction): boolean {
 /**
  * The runs holding no characters an insertion at a caret fills (`../formatSource`), the formatting
  * they give, the controls around them it writes into, and the first of the runs. null where it
- * fills none. A control going with any edit (`w:temporary`) goes with the runs.
+ * fills none. A control going with any edit (`w:temporary`) goes with the runs. An insertion over
+ * a control's placeholder is given the formatting of what takes its place.
  */
 function stepFill(
   doc: PMNode,
-  insertion: Insertion
+  insertion: Insertion,
+  formatting: FormattingContext
 ):
-  | (Pick<Written, "controls" | "first"> & {
-      runs: StepRange;
-      run: Mark | null;
-    })
+  | (Pick<Written, "controls" | "first"> & Pick<Fill, "runs" | "run" | "worn">)
   | null {
-  if (insertion.from !== insertion.to || !writesText(insertion.slice)) {
-    return null;
+  const { from, to } = insertion;
+  if (from < to) {
+    const held = placeholderIn(doc, from, to, formatting);
+    const worn = runOf(doc.nodeAt(from));
+    return (
+      held && { runs: null, run: held.heir, worn, controls: [], first: null }
+    );
   }
+  if (!writesText(insertion.slice)) return null;
   const source = formatSourceAt(doc, insertion.from);
   const runs = source?.fills ?? null;
   const first = runs === null ? null : doc.nodeAt(runs.from);
@@ -420,8 +439,12 @@ function storeContinued(tr: Transaction, continuing: Continuing): void {
  * node would make the history lose where the deletion was, and what is written there next would
  * take an undo of its own.
  */
-export function keepEmptiedControls(deletion: Transaction): Transaction {
-  const { written } = writtenStretches([deletion], null, null);
+export function keepEmptiedControls(
+  deletion: Transaction,
+  state: EditorState
+): Transaction {
+  const formatting = documentFormatting(state);
+  const { written } = writtenStretches([deletion], null, null, formatting);
   keepControls(deletion, written);
   return deletion;
 }
@@ -481,10 +504,24 @@ function dropRefilled(tr: Transaction, written: readonly Written[]): void {
   for (const { from, to } of refilled.reverse()) tr.delete(from, to);
 }
 
-/** Gives what was written into runs holding no characters the formatting they gave */
+/** The marks for a caret where a placeholder was taken away and nothing written yet. null for none */
+function marksLeft(
+  { mapping, selection }: Transaction,
+  filled: readonly Fill[],
+  stored: readonly Mark[] | null
+): readonly Mark[] | null {
+  const { empty, $from } = selection;
+  const left = filled.find(
+    ({ runs, written: { from, to } }) =>
+      runs === null && from === to && empty && mapping.map(from) === $from.pos
+  );
+  return left ? withRun(stored ?? $from.marks(), left.run) : stored;
+}
+
+/** Gives what was written the formatting of what it filled */
 function restyleFilled(tr: Transaction, filled: readonly Fill[]): void {
   const runType = docxSchema.marks.run;
-  for (const { written, run, restyles } of filled) {
+  for (const { written, run, restyles, worn } of filled) {
     if (!restyles) continue;
     const from = tr.mapping.map(written.from, 1);
     const $from = tr.doc.resolve(from);
@@ -499,7 +536,9 @@ function restyleFilled(tr: Transaction, filled: readonly Fill[]): void {
       ) {
         return;
       }
-      if (sameRun(runType.isInSet(node.marks) ?? null, run)) return;
+      const own = runOf(node);
+      if (sameRun(own, run)) return;
+      if (worn !== undefined && !sameRun(own, worn)) return;
       differing.push({
         from: Math.max(pos, from),
         to: Math.min(pos + node.nodeSize, to),
@@ -517,6 +556,7 @@ function dropFilled(tr: Transaction, filled: readonly Fill[]): void {
   // Two steps of one edit may fill the same runs, which go once
   const runs = new Map<number, number>();
   for (const { runs: stretch } of filled) {
+    if (stretch === null) continue;
     const from = tr.mapping.map(stretch.from, 1);
     const to = tr.mapping.map(stretch.to, -1);
     if (from >= to) continue;
@@ -535,9 +575,8 @@ function dropFilled(tr: Transaction, filled: readonly Fill[]): void {
  */
 function continuingAfter(
   tr: Transaction,
-  written: readonly Written[],
-  previous: Continuing,
-  formatting: FormattingContext
+  { written, filled }: Writes,
+  previous: Continuing
 ): Continuing {
   const caret =
     tr.selection instanceof TextSelection ? tr.selection.$cursor : null;
@@ -547,11 +586,7 @@ function continuingAfter(
   const at = caret.pos;
   const wrote = written.find(({ to }) => tr.mapping.map(to, 1) === at);
   if (wrote) {
-    const beside = wrote.first?.marks ?? [];
-    // A placeholder's look goes with the placeholder
-    const marks = beside.some((mark) => mark.attrs.showingPlaceholder === true)
-      ? (ruledMarksAt(caret, formatting) ?? [])
-      : beside;
+    const marks = marksLeft(tr, filled, wrote.first?.marks ?? null) ?? [];
     return { at, format: marks.filter((mark) => !isWrapperType(mark.type)) };
   }
   if (previous === null || tr.mapping.map(previous.at) !== at) return null;
@@ -625,7 +660,8 @@ export function controlContents(): Plugin<Continuing> {
       const { written, filled } = writtenStretches(
         transactions,
         was,
-        oldState.storedMarks
+        oldState.storedMarks,
+        documentFormatting(newState)
       );
       const previous = controlContentsKey.getState(newState) ?? null;
       const tr = newState.tr.setMeta(controlKept, true);
@@ -636,12 +672,16 @@ export function controlContents(): Plugin<Continuing> {
       restyleFilled(tr, filled);
       dropFilled(tr, filled);
       const continuing = transactions.some(userEdit)
-        ? continuingAfter(tr, written, previous, documentFormatting(newState))
+        ? continuingAfter(tr, { written, filled }, previous)
         : (previous ??
           (reading && !composing ? resumed(tr, transactions, was) : null));
       // Stored marks are how ProseMirror ends a composition, so none are set under an open one.
       // A plugin settling the edit drops them, so they are given again behind it
-      if (!composing) storeContinued(tr, continuing);
+      if (!composing) {
+        storeContinued(tr, continuing);
+        const marks = marksLeft(tr, filled, tr.storedMarks);
+        if (marks !== tr.storedMarks) tr.setStoredMarks(marks);
+      }
       if (!tr.docChanged && !tr.storedMarksSet && continuing === previous) {
         return null;
       }

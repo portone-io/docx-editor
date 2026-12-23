@@ -1,7 +1,7 @@
 import { AllSelection, type Selection, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { docxSchema } from "../schema";
-import { marksWrittenAt } from "./formatSource";
+import { heirMarks, marksWrittenAt } from "./formatSource";
 
 /** A single character that becomes an element, or text that goes in as it is */
 export type Piece = { text: string } | { node: "hardBreak" | "tab" };
@@ -56,9 +56,10 @@ function insertWithSelection(
   if (pieces.length === 0) return;
 
   const tr = view.state.tr.setSelection(selection);
-  if (selection.empty) {
-    tr.ensureMarks(marksWrittenAt(view.state, selection.$from));
-  }
+  const marks = selection.empty
+    ? marksWrittenAt(view.state, selection.$from)
+    : heirMarks(view.state, selection);
+  if (marks) tr.setStoredMarks(marks);
   for (const piece of pieces) {
     if ("text" in piece) tr.insertText(piece.text);
     else if (piece.node === "hardBreak") {

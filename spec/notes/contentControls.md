@@ -128,6 +128,23 @@ A composition opening over everything the control holds deletes it first, and th
 
 Observed 2026-09-27 against ECMA-376 5th edition, Part 1.
 
+## What the text in a placeholder's place looks like
+
+The `w:rPr` inside a `w:sdtPr` (§17.5.2.27) holds the run properties that "shall be applied to the text entered into the nearest ancestor structured document tag in replacement of placeholder text".
+It says nothing about contents that are no placeholder, and the text put in place of a placeholder "shall not inherit the properties of the placeholder text" whether the element is there or not.
+
+- Text typed, composed or pasted as plain text over a whole placeholder, or typed right after deleting the whole placeholder, takes that `w:rPr`. A rich paste keeps the look it brings. Once the caret has left an emptied control, nothing there remembers the look: text typed on return takes the look of any other text at that spot.
+- A character format put on a selection that takes in a whole placeholder is written into that `w:rPr` as well as on the placeholder, or the text in its place would come out without it. Where the control had none, what is written is the look its text would have taken plus the format. The innermost control showing the placeholder is the one written to. What that `w:rPr` records about its own text stays in it, and one the format leaves with nothing is written empty, since taking it away would hand the text the look around the control.
+- Where one control stands inside another and the edit replaces the placeholder of both, the innermost one carrying a `w:rPr` decides.
+- **Without a `w:rPr` the editor departs from the specification**, which calls the text "unformatted, as with any other run of text". The editor gives it the look of the text around the control, or of the paragraph mark where there is none, because that is what text typed anywhere else takes ([Formatting hierarchy](./formattingHierarchy.md)). This is our choice and not the rule.
+- An empty `w:rPr` counts as one, so the text comes out plain.
+- What a `w:rPr` records about the text it stood on is left behind, as it is for a paragraph mark: tracked changes, a fitted width, and hiding.
+- The same goes for a control around paragraphs and for one around a table cell. A `w:temporary` control goes with the edit, and the text still takes its `w:rPr`.
+
+`editor/formatSource` finds the look and `editor/plugins/controlContents` gives it, in the same history entry as the edit.
+
+Observed 2026-12-22 against ECMA-376 5th edition, Part 1.
+
 ## Two properties an edit acts on rather than preserves
 
 Everything else a `w:sdtPr` carries rides back out inside the prefix. These two cannot:
@@ -136,7 +153,7 @@ Everything else a `w:sdtPr` carries rides back out inside the prefix. These two 
   The first edit inside one therefore takes the wrapper away and leaves the blocks, the runs or the cell it stood around exactly where they were.
 - `w:showingPlcHdr` (§17.5.2.39) states that what stands inside is placeholder text rather than contents, and that the state "shall be resumed (showing placeholder text) upon opening this document".
   A file exported with the flag still set over text the user typed would show that text as a placeholder in Word, so the first edit inside drops the flag.
-  The placeholder text itself is edited like any other text: nothing selects or replaces it on the user's behalf, and no grey drawing is offered for it.
+  The placeholder text itself is edited like any other text: nothing selects or replaces it on the user's behalf, no grey drawing is offered for it, and text typed into the middle of it wears its look.
 
 Both are read in `docx/sdt` beside the locks, so the block, the inline mark and a wrapped cell hear the same thing.
 `editor/plugins/controlLifecycle` appends the wrapper change to the edit that caused it, so one undo takes the edit and the wrapper back together, and it runs over a side story as well, so a control inside a footnote settles as one in the body does.

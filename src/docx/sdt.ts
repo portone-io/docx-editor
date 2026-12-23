@@ -308,6 +308,12 @@ function prefixProps(prefix: string): PrefixProps | null {
   return sdt && sdtPr ? { sdt, sdtPr } : null;
 }
 
+/** The `w:rPr` a control gives the text put in place of its placeholder (§17.5.2.27). null for none */
+export function contentsRunProps(prefix: string | null): string | null {
+  const props = prefix === null ? null : prefixProps(prefix);
+  return (props && propsChild(props.sdtPr.children, "rPr")?.xml) ?? null;
+}
+
 /**
  * Whether the control says nothing about itself beyond its id and its lock: no alias or tag, no
  * `w:dataBinding`, no type of its own.

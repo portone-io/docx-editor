@@ -32,7 +32,7 @@ export function runMarkOf(marks: readonly Mark[]): Mark | null {
   return marks.find((mark) => mark.type === docxSchema.marks.run) ?? null;
 }
 
-function piece(
+export function piece(
   from: number,
   to: number,
   marks: readonly Mark[],
