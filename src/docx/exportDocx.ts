@@ -60,7 +60,7 @@ function buildDocumentXml(
   refs: ExportRefs
 ): string {
   const pieces: string[] = [session.documentPrefix];
-  withUniqueIdentities(doc).forEach((child) => {
+  withUniqueIdentities(doc, session.blocks).forEach((child) => {
     pieces.push(blockXml(child, refs, doc.childCount === 1));
   });
   // The body's own section closes the blocks and stands ahead of the tail (§17.6.18)

@@ -254,20 +254,64 @@ describe("writing the footnotes part", () => {
     expect(ids).toEqual(["-2", "-3", "0"]);
   });
 
-  it("writes an edited footnote whose pasted paragraph repeats another footnote's paragraph id without the repeat", () => {
-    const bytes = footnotesDocx([SEPARATOR, FIRST, SECOND], BODY);
-    const opened = importDocx(bytes);
-    const second = storyNodeOf(opened.doc, storyKey("footnote", "2"));
+  it.each([
+    ["", []],
+    [", although an endnote holds it too", [SECOND]],
+  ])(
+    "writes an edited footnote whose pasted paragraph repeats another footnote's paragraph id without the repeat%s",
+    (_, endnotes) => {
+      const parts = unzipSync(footnotesDocx([SEPARATOR, FIRST, SECOND], BODY));
+      parts["word/endnotes.xml"] = new TextEncoder().encode(
+        `<w:endnotes xmlns:w="${W_NS}" xmlns:w14="${W14_NS}">` +
+          `${endnotes.join("").replaceAll("w:footnote", "w:endnote")}</w:endnotes>`
+      );
+      const opened = importDocx(zipSync(parts));
+      const second = storyNodeOf(opened.doc, storyKey("footnote", "2"));
+      const first = storyNodeOf(opened.doc, storyKey("footnote", "1"));
+      if (!second?.firstChild || !first)
+        throw new Error("the notes were not read");
+      const pasted = second.firstChild.type.create(second.firstChild.attrs, [
+        docxSchema.text("Pasted"),
+      ]);
+      const edited = withStories(opened.doc, [
+        [
+          storyKey("footnote", "1"),
+          first.copy(first.content.append(Fragment.from(pasted))),
+        ],
+      ]);
+
+      const written = writtenPart(
+        exportDocx(edited, opened.session),
+        "word/footnotes.xml"
+      );
+      expect(written).toContain("Pasted");
+      expect(written).toContain("Second note");
+      expect(written.match(/w14:paraId="10000002"/g)).toHaveLength(1);
+    }
+  );
+
+  it("keeps a separator entry's paragraph id and releases it from a paragraph an edit added", () => {
+    const separator =
+      '<w:footnote w:type="separator" w:id="-1"><w:p w14:paraId="10000003">' +
+      "<w:r><w:separator/></w:r></w:p></w:footnote>";
+    const opened = importDocx(
+      footnotesDocx(
+        [FIRST, separator],
+        `<w:p><w:r><w:t>One</w:t></w:r>${reference("1")}</w:p>`
+      )
+    );
     const first = storyNodeOf(opened.doc, storyKey("footnote", "1"));
-    if (!second?.firstChild || !first)
-      throw new Error("the notes were not read");
-    const pasted = second.firstChild.type.create(second.firstChild.attrs, [
-      docxSchema.text("Pasted"),
-    ]);
+    const line = storyNodeOf(
+      opened.doc,
+      storyKey("footnote", "-1")
+    )?.firstChild;
+    if (first === null || !line) throw new Error("the notes were not read");
+    // Every attr of the separator's own paragraph, the block it was opened from among them
+    const appended = line.type.create(line.attrs, runText("Appended"));
     const edited = withStories(opened.doc, [
       [
         storyKey("footnote", "1"),
-        first.copy(first.content.append(Fragment.from(pasted))),
+        first.copy(first.content.append(Fragment.from(appended))),
       ],
     ]);
 
@@ -275,20 +319,21 @@ describe("writing the footnotes part", () => {
       exportDocx(edited, opened.session),
       "word/footnotes.xml"
     );
-    expect(written).toContain("Pasted");
-    expect(written).toContain("Second note");
-    expect(written.match(/w14:paraId="10000002"/g)).toHaveLength(1);
+    expect(written).toContain("Appended");
+    expect(written).toContain(separator);
+    expect(written.match(/w14:paraId="10000003"/g)).toHaveLength(1);
   });
 
-  it("keeps a separator entry's paragraph id and releases it from the footnote that was edited", () => {
+  it("keeps an id a separator entry and an edited footnote arrived sharing on both", () => {
     const separator =
       '<w:footnote w:type="separator" w:id="-1"><w:p w14:paraId="10000001">' +
       "<w:r><w:separator/></w:r></w:p></w:footnote>";
-    const bytes = footnotesDocx(
-      [FIRST, separator],
-      `<w:p><w:r><w:t>One</w:t></w:r>${reference("1")}</w:p>`
+    const opened = importDocx(
+      footnotesDocx(
+        [FIRST, separator],
+        `<w:p><w:r><w:t>One</w:t></w:r>${reference("1")}</w:p>`
+      )
     );
-    const opened = importDocx(bytes);
     const first = storyNodeOf(opened.doc, storyKey("footnote", "1"));
     if (first === null) throw new Error("the note was not read");
     const edited = withStories(opened.doc, [
@@ -308,8 +353,9 @@ describe("writing the footnotes part", () => {
       exportDocx(edited, opened.session),
       "word/footnotes.xml"
     );
+    expect(written).toContain("Appended");
     expect(written).toContain(separator);
-    expect(written.match(/w14:paraId="10000001"/g)).toHaveLength(1);
+    expect(written.match(/w14:paraId="10000001"/g)).toHaveLength(2);
   });
 
   it("reads an edited footnote back as the story that was written", () => {
