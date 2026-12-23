@@ -69,15 +69,24 @@ Pass `onEditRefused` to tell the reader why, in your own words:
 ```tsx
 import type { EditRefusal } from "@portone/docx-editor";
 
-function explain(refusal: EditRefusal) {
-  if (refusal.reason !== "lock") return;
-  const [control] = refusal.controls;
-  showToast(
-    control?.tag === "PRICE_ROWS"
-      ? "Unit prices are filled in by the system."
-      : "This part of the document is locked."
-  );
+function messageFor({ reason, controls }: EditRefusal) {
+  switch (reason) {
+    case "lock":
+      return controls[0]?.tag === "PRICE_ROWS"
+        ? "Unit prices are filled in by the system."
+        : "This part of the document is locked.";
+    case "protection":
+      return "This document can't be edited in this mode.";
+    case "controlEdge":
+      return "This text can't be joined across the edge of a form field.";
+    case "preserved":
+      return "The selection holds content that can't be edited here.";
+    case "section":
+      return "The selection holds a section break, which can't be deleted.";
+  }
 }
+
+const explain = (refusal: EditRefusal) => showToast(messageFor(refusal));
 
 <DocxEditor document={file} mode={mode} onEditRefused={explain} />;
 ```
@@ -91,7 +100,7 @@ Neither does Tab in the last cell of a table where that cell is locked and the t
 
 | Field | What it holds |
 | --- | --- |
-| `reason` | `"lock"`, `"protection"` (the `mode` takes no such edit), `"controlEdge"` (a keystroke would join text across the edge of a content control around paragraphs), `"preserved"` (the edit would remove or reorder content the editor keeps without editing, such as a bookmark's ends), or `"section"` (the edit would remove a section break). |
+| `reason` | `"lock"`, `"protection"` (the `mode` takes no such edit), `"controlEdge"` (a keystroke would join text across the edge of a content control around paragraphs), `"preserved"` (the edit would remove or reorder content the editor keeps without editing, such as the pieces of a field, or one end of a bookmark standing between two paragraphs), or `"section"` (the edit would remove a section break). |
 | `action` | `"insert"`, `"delete"`, `"replace"`, or `"format"`. |
 | `pos` | Where the refused edit starts. |
 | `controls` | For `"lock"`, the locked controls the edit reached, innermost first; empty otherwise. |

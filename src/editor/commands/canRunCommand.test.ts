@@ -128,12 +128,8 @@ function ran(state: EditorState, command: Command): EditorState {
   return after;
 }
 
-/**
- * A bookmark marker is preserved rather than edited, so a command that would sweep one away is
- * refused when it is dispatched. The answer has to say so beforehand. A note reference is not one
- * of them: it may go, and the note it calls goes with it.
- */
-describe("a command that would sweep away a preserved marker", () => {
+/** A bookmark goes with the text it is on, and a note with the reference calling it. */
+describe("a deletion across what the document is preserved with", () => {
   it.each([
     ["footnote", "2"],
     ["endnote", "3"],
@@ -154,12 +150,16 @@ describe("a command that would sweep away a preserved marker", () => {
     }
   );
 
-  it("reports false for deleteSelection across a bookmark marker", () => {
+  it("reports true for deleteSelection across a bookmark, which goes", () => {
     const opened = createEditorState(importDocx(makeDocx(BOOKMARK_P)).doc);
     const state = across(opened, "rawInline");
 
-    expect(canRunCommand(deleteSelection, state)).toBe(false);
-    expect(ran(state, deleteSelection).doc.eq(state.doc)).toBe(true);
+    expect(canRunCommand(deleteSelection, state)).toBe(true);
+    expect(
+      ran(state, deleteSelection)
+        .doc.child(0)
+        .children.map((node) => node.text)
+    ).toEqual(["n"]);
   });
 });
 

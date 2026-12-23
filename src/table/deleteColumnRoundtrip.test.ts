@@ -192,6 +192,12 @@ describe("the rows a deleted column leaves with no cell of their own", () => {
       `${covered("b")}<w:bookmarkStart w:id="1" w:name="here"/>${rowXml(cellXml("c") + cellXml("d"))}<w:bookmarkEnd w:id="1"/>`,
     ],
     [
+      "holds a bookmark whole",
+      rowXml(
+        `<w:bookmarkStart w:id="1" w:name="here"/>${cellXml("", ON)}${cellXml("b")}<w:bookmarkEnd w:id="1"/>`
+      ),
+    ],
+    [
       "is locked against deletion",
       '<w:sdt><w:sdtPr><w:id w:val="4"/><w:lock w:val="sdtLocked"/></w:sdtPr>' +
         `<w:sdtContent>${covered("b")}</w:sdtContent></w:sdt>`,

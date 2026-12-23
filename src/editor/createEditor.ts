@@ -53,6 +53,7 @@ import { docxKeymap, historyKeys } from "./plugins/keymap";
 import { linkPanel } from "./plugins/linkPanel";
 import { listInputRules } from "./plugins/listInputRules";
 import { lockedContent } from "./plugins/lockedContent";
+import { markedText } from "./plugins/markedText";
 import { noteLifecycle } from "./plugins/noteLifecycle";
 import { noteNavigation } from "./plugins/noteNavigation";
 import { noteNumbering } from "./plugins/noteNumbering";
@@ -125,7 +126,7 @@ export function createEditorState(
       editorDocument(document),
       // Refuses every edit no guard in `schema/guards` lets through, whoever asked for it. It is
       // not optional: a document that locked a part of itself stays locked in every consumer, and
-      // the preserved bookmark markers stay where the file put them.
+      // a bookmark goes with its text or stays, never by one of its ends.
       lockedContent(),
       documentProtection({ protection, author, editableComments }),
       // Ahead of the keys and the clipboard: the plugin registered first sees a DOM event first,
@@ -159,6 +160,9 @@ export function createEditorState(
       columnResize(),
       rowResize(),
       tableEditing(),
+      // Treats text holding invisible range markers as text without them, once the plugins above
+      // have settled what a paste puts in and whether it goes into cells
+      markedText(),
       // Comment anchors live in the model; this paints their ranges without changing document XML.
       // The list beside the page, the lookup the comment commands ask, and these ranges are the
       // one walk this plugin holds (`plugins/commentDecorations`)

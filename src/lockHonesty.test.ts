@@ -518,9 +518,20 @@ const PLACES: readonly Place[] = [
     },
   },
   {
+    // A bookmark's end goes with its text or back in beside it, so nothing is refused for its sake
     name: "a selection running across a bookmark marker",
-    guards: ["protection", "preserved"],
+    guards: ["protection"],
     state: (protection) => acrossNode("rawInline", protection),
+  },
+  {
+    // With the marker back in, a deletion here would leave the document as it was
+    name: "a selection holding a bookmark marker and nothing else",
+    guards: ["protection", "preserved"],
+    state: (protection) => {
+      const state = opened(protection);
+      const { pos, size } = nodeSpan(state.doc, "rawInline");
+      return select(state, pos, pos + size);
+    },
   },
   {
     // A marker is lost by being replaced, and a caret replaces nothing, so the guard stands aside

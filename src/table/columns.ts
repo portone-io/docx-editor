@@ -271,8 +271,9 @@ function cellBesideDeleted(state: EditorState, rect: TableRect): number {
 /**
  * Builds the transaction that deletes the column holding the cursor (or the columns
  * spanned by a multi-column selection), and the rows that held no other cell.
- * `null` outside a table, or when every column of the table is selected. The cursor moves to the
- * cell beside the deleted ones, since the one it stood in is gone.
+ * `null` outside a table, when every column of the table is selected, or where such a row carries a
+ * range marker. The cursor moves to the cell beside the deleted ones, since the one it stood in is
+ * gone.
  */
 export function buildDeleteColumnTransaction(
   state: EditorState
@@ -295,7 +296,8 @@ export function buildDeleteColumnTransaction(
       ...gridCols.slice(right),
     ]);
   }
-  joinBareRows(tr, tableStart, map.width - (right - left), "deletion");
+  const width = map.width - (right - left);
+  if (!joinBareRows(tr, tableStart, width, "deletion")) return null;
   const beside = tr.mapping.map(tableStart + cellBesideDeleted(state, rect));
   tr.setSelection(TextSelection.near(tr.doc.resolve(beside + 1)));
   return tr.scrollIntoView();

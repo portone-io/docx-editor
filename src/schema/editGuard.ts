@@ -20,6 +20,7 @@ import {
   ReplaceAroundStep,
   ReplaceStep,
   type Step,
+  type Transform,
 } from "prosemirror-transform";
 
 /**
@@ -152,7 +153,7 @@ export function stepReaches(
 
 /** Whether any step of the transaction reaches a node the question answers for */
 export function transactionReaches(
-  tr: Transaction,
+  tr: Transform,
   holds: (node: PMNode) => boolean
 ): boolean {
   return tr.steps.some((step, index) =>

@@ -154,7 +154,8 @@ function displayOnlyTransaction(tr: Transaction, state: EditorState): boolean {
  * step by step, each step over the document it was built against.
  *
  * Which guard answers is what a refusal is reported under (`editor/editRefusal`), so the list is
- * asked in its own order and the first refusal is the one named.
+ * asked in its own order and the first refusal is the one named, but for a lock an edit of
+ * preserved content reaches as well.
  */
 export function transactionRefusal(
   tr: Transaction,
@@ -165,7 +166,10 @@ export function transactionRefusal(
   const changeRefusal = EDIT_GUARDS.find(
     (guard) => guard.change?.(tr, state) === false
   );
-  if (changeRefusal) return changeRefusal.name;
+  // A lock is something the reader can be told about, so it is named over what is only preserved
+  if (changeRefusal && changeRefusal !== preservedGuard) {
+    return changeRefusal.name;
+  }
   const stepRefusal = EDIT_GUARDS.filter(judgesSteps)
     .filter((guard) => !lifted(guard, tr))
     .find(
@@ -180,7 +184,9 @@ export function transactionRefusal(
           )
         )
     );
-  return stepRefusal?.name ?? null;
+  return stepRefusal === lockGuard
+    ? stepRefusal.name
+    : ((changeRefusal ?? stepRefusal)?.name ?? null);
 }
 
 /** Whether every guard would let this transaction through (`transactionRefusal`) */

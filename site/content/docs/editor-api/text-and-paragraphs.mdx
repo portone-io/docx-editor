@@ -88,7 +88,7 @@ definition; [Checking before export](/docs/core/errors#checking-before-export) c
 
 `insertLineBreak` breaks the line without splitting the paragraph, and `insertPageBreak` starts the
 next page; the keyboard binds them to Shift+Enter and Mod+Enter.
-Each replaces the selection, and reports that it does not apply where a lock, a preserved marker,
+Each replaces the selection, and reports that it does not apply where a lock, preserved content,
 or the mode shuts that spot.
 
 `insertTab` inserts the same editable DOCX tab as the built-in Tab binding, inside an ordinary
@@ -97,5 +97,6 @@ paragraph only.
 ## History
 
 Import `undo` and `redo` from `@portone/docx-editor/commands`, not from prosemirror-history: only
-the package's own commands can replay an edit that touched locked content.
+the package's own commands can replay an edit that touched locked content or a
+[bookmark](/docs/features/preserved-content#bookmarks-and-ranges).
 Under the `comment` mode they take back a comment but not a body edit.

@@ -38,7 +38,7 @@ import {
   createEditorView,
   editorStateForSession,
 } from "../editor/createEditor";
-import { editShut } from "../schema/guards";
+import { editShut, transactionRefusal } from "../schema/guards";
 import { storyKey, storyNodeOf } from "../schema/stories";
 import {
   addColumnAfter,
@@ -66,6 +66,9 @@ const FIRST =
   '<w:tcMar><w:left w:w="40" w:type="dxa"/></w:tcMar></w:tcPr>' +
   '<w:p w14:paraId="0A0A0A01"><w:pPr><w:spacing w:after="0"/></w:pPr>' +
   "<w:r><w:t>hidden one</w:t></w:r></w:p></w:tc>";
+
+const OPENS = '<w:bookmarkStart w:id="31" w:name="kept"/>';
+const CLOSES = '<w:bookmarkEnd w:id="31"/>';
 
 const LAST =
   '<w:tc><w:tcPr><w:tcW w:type="dxa" w:w="1000"/><w:vMerge/>' +
@@ -615,8 +618,8 @@ describe("a range marker inside a kept cell", () => {
     "holds its row in place when the range starts %s and ends outside",
     (_name, first) => {
       const body = BODY.replace(FIRST, first).replace(
-        "<w:p><w:r><w:t>after",
-        `<w:p>${CLOSE}<w:r><w:t>after`
+        "<w:t>after</w:t></w:r>",
+        `<w:t>after</w:t></w:r>${CLOSE}`
       );
       const { state, session } = open(body);
       const at = (text: string) => select(state, posOfText(state.doc, text));
@@ -627,6 +630,69 @@ describe("a range marker inside a kept cell", () => {
       expect(documentXmlOf(typed(state, "b2").doc, session)).toContain(first);
     }
   );
+});
+
+describe("a bookmark from a kept cell to text on the page", () => {
+  const body = BODY.replace(
+    FIRST,
+    withInside(FIRST, '<w:bookmarkStart w:id="5" w:name="out"/>')
+  ).replace(
+    "<w:t>b2</w:t></w:r>",
+    '<w:t>b2</w:t></w:r><w:bookmarkEnd w:id="5"/>'
+  );
+
+  it("goes with its row, which holds all of it", () => {
+    const { state, session } = open(body);
+    const xml = documentXmlOf(run(state, "b2", deleteRow).doc, session);
+    expect(xml).not.toContain("bookmark");
+    expect(xml).not.toContain("hidden one");
+  });
+
+  it("keeps the merge from being split and its column from being deleted", () => {
+    const { state } = open(body);
+    const merged = select(state, posOfText(state.doc, "merged"));
+    expect(splitCell(merged)).toBe(false);
+    expect(deleteColumn(merged)).toBe(false);
+  });
+
+  it("stays on the rest when the text before its end is deleted", () => {
+    const { state, session } = open(
+      body.replace("<w:t>b2</w:t>", "<w:t>b2 rest</w:t>")
+    );
+    const { from, to } = rangeOfText(state.doc, "b2 ");
+    const cut = state.apply(state.tr.delete(from, to));
+    expect(count(documentXmlOf(cut.doc, session), "bookmarkEnd")).toBe(1);
+    expect(count(documentXmlOf(cut.doc, session), "bookmarkStart")).toBe(1);
+  });
+});
+
+it("a bookmark ending in a kept cell keeps its row from going with the text around it", () => {
+  const { state } = open(
+    BODY.replace(
+      "<w:r><w:t>b1</w:t>",
+      '<w:bookmarkStart w:id="5" w:name="in"/><w:r><w:t>b1</w:t>'
+    ).replace(FIRST, withInside(FIRST, '<w:bookmarkEnd w:id="5"/>'))
+  );
+  const from = posOfText(state.doc, "b1") + 1;
+  const reaching = select(state, from, posOfText(state.doc, "after"));
+  const tr = reaching.tr.deleteSelection();
+  expect(tr.doc.childCount).toBeLessThan(state.doc.childCount);
+  expect(transactionRefusal(tr, reaching)).toBe("preserved");
+});
+
+it("a bookmark ending in a kept cell stays on the table when the text above it is deleted", () => {
+  const { state, session } = open(
+    `<w:p><w:bookmarkStart w:id="5" w:name="in"/><w:r><w:t>above</w:t></w:r></w:p>${BODY.replace(
+      LAST,
+      withInside(LAST, '<w:bookmarkEnd w:id="5"/>')
+    )}`
+  );
+  const { from, to } = rangeOfText(state.doc, "above");
+  const cut = state.apply(state.tr.delete(from - 1, to));
+  expect(cut.doc.textContent).not.toContain("above");
+  const xml = documentXmlOf(cut.doc, session);
+  expect(xml.indexOf("bookmarkStart")).toBeLessThan(xml.indexOf("<w:tbl>"));
+  expect(count(xml, '<w:bookmarkEnd w:id="5"/>')).toBe(1);
 });
 
 describe("a comment reaching into a kept cell", () => {
@@ -829,6 +895,28 @@ describe("a merge copied or moved", () => {
     expect(count(xml, LAST)).toBe(1);
     view.destroy();
   });
+
+  it.each([
+    ["a kept cell", BODY.replace(FIRST, withInside(FIRST, OPENS))],
+    ["a row", BODY.replace("<w:tr>", `<w:tr>${OPENS}`)],
+  ])(
+    "carries a bookmark from %s to text in a table dragged whole",
+    (_from, body) => {
+      const { view, session } = openView(
+        paragraph("before") +
+          body.replace("<w:t>b4</w:t></w:r>", `<w:t>b4</w:t></w:r>${CLOSES}`) +
+          paragraph("middle") +
+          paragraph("last")
+      );
+      selectAcrossTable(view);
+      drop(view, view.state.doc.content.size, true);
+      const xml = documentXmlOf(view.state.doc, session);
+      expect(xml.indexOf("last")).toBeLessThan(xml.indexOf("<w:tbl>"));
+      expect(count(xml, OPENS)).toBe(1);
+      expect(count(xml, `<w:t>b4</w:t></w:r>${CLOSES}`)).toBe(1);
+      view.destroy();
+    }
+  );
 
   it("leaves the kept cells with the original when a copy is dragged out", () => {
     const { view, session } = openView(AMONG_TEXT);

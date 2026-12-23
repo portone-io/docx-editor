@@ -13,12 +13,13 @@
  * for the browser to refuse. ProseMirror does the same for a selection spanning whole blocks
  * (`endComposition`).
  *
- * The deletion is an edit like any other, so the guards judge it: across a bookmark marker it is
+ * The deletion is an edit like any other, so the guards judge it: across a locked control it is
  * refused, and the composition is left to the browser where it stood.
  */
 
-import { deleteSelection } from "prosemirror-commands";
 import { Plugin } from "prosemirror-state";
+import { settleMarkers } from "../../schema/keptMarkers";
+import { deleteSelectedText } from "../markerEdits";
 import { keepEmptiedControls } from "./controlContents";
 
 export function compositionSelection(): Plugin {
@@ -27,9 +28,11 @@ export function compositionSelection(): Plugin {
       handleDOMEvents: {
         compositionstart(view) {
           if (view.state.selection.empty) return false;
-          deleteSelection(view.state, (tr) =>
-            view.dispatch(keepEmptiedControls(tr, view.state))
-          );
+          deleteSelectedText(view.state, (tr) => {
+            // A control stands again where the text went, so the markers have to be back before it
+            settleMarkers(tr, view.state);
+            view.dispatch(keepEmptiedControls(tr, view.state));
+          });
           // The composition is still the browser's to open
           return false;
         },

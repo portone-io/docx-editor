@@ -8,6 +8,8 @@
  */
 
 import type { Mark, Node as PMNode } from "prosemirror-model";
+import { W_NS } from "../ooxml/names";
+import { PERMISSION_MARKERS, RANGE_MARKERS } from "../ooxml/rangeMarkers";
 import { serializeXml } from "../ooxml/xml";
 import { docxSchema } from "../schema";
 import {
@@ -18,6 +20,22 @@ import {
   type PreservingLevel,
   policyFor,
 } from "./importPolicy";
+
+const PAIRED: ReadonlySet<string> = new Set([
+  ...RANGE_MARKERS,
+  ...PERMISSION_MARKERS,
+]);
+
+/** Whether a range starts or ends inside the element with its other end outside it */
+function cutsARange(el: Element): boolean {
+  const open = new Set<string>();
+  for (const child of el.getElementsByTagNameNS(W_NS, "*")) {
+    if (!PAIRED.has(child.localName)) continue;
+    const range = `${child.localName.replace(/(Start|End)$/, "")}:${child.getAttributeNS(W_NS, "id")}`;
+    if (!open.delete(range)) open.add(range);
+  }
+  return open.size > 0;
+}
 
 /**
  * What one preserved fragment says about itself, read off its rule and its own content.
@@ -40,7 +58,7 @@ function preservedAttrs(
     element: el.localName,
     display: rule.display,
     text: preservedText(el, rule),
-    guarded: rule.guarded,
+    guarded: rule.guarded || cutsARange(el),
   };
 }
 
@@ -91,7 +109,7 @@ export function buildPreservedInline(
  *
  * A body block is one of the fragments the session holds, so it names that fragment and the bytes
  * it arrived as go back out untouched. A block inside a cell or inside a content control was never
- * a fragment of its own, so it carries its XML along with it.
+ * a fragment of its own, so it carries its XML along with it, and so does a range marker.
  */
 export function buildPreservedBlock(
   el: Element,
@@ -100,10 +118,11 @@ export function buildPreservedBlock(
 ): PMNode {
   const rule = preservationOf(policyFor(el, level), level);
   return docxSchema.nodes.rawBlock.create({
-    xml: srcId === null ? serializeXml(el) : null,
+    // A range marker says which range it is an end of, which an edit has to know (`schema/keptMarkers`)
+    xml: srcId === null || rule.guarded ? serializeXml(el) : null,
     srcId,
     name: el.nodeName,
     display: rule.display,
-    guarded: rule.guarded,
+    guarded: rule.guarded || cutsARange(el),
   });
 }

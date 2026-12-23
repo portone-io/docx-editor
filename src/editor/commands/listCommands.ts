@@ -32,6 +32,7 @@ import {
 } from "../../numbering/listTemplate";
 import type { Numbering } from "../../numbering/parseNumbering";
 import { docxSchema } from "../../schema";
+import { isBlankParagraph } from "../../schema/keptMarkers";
 import { documentFormatting } from "../documentStyles";
 import {
   editableParagraphs,
@@ -319,7 +320,7 @@ export const leaveEmptyListItem: Command = (state, dispatch) => {
   const { empty, $from } = state.selection;
   const paragraph = $from.parent;
   if (!empty || paragraph.type !== docxSchema.nodes.paragraph) return false;
-  if (paragraph.content.size > 0) return false;
+  if (!isBlankParagraph(paragraph)) return false;
   const ref = listRefOf(paragraph);
   if (!ref) return false;
   return ref.ilvl > 0

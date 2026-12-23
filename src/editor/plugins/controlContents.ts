@@ -44,12 +44,18 @@ import { docxSchema } from "../../schema";
 import {
   controlAttrs,
   controlFactsOf,
-  goesWithEdit,
   isEmptyInlineControl,
   OWN_CONTROL_ATTRS,
 } from "../../schema/controlAttrs";
 import { displayOnly } from "../../schema/displayDerivation";
 import { isEmptyRun } from "../../schema/emptyRuns";
+import {
+  controlsKept,
+  outlivesEdit,
+  sameControl,
+  wrapperStands,
+} from "../../schema/keptControls";
+import { showsAsCaret } from "../../schema/keptMarkers";
 import {
   controlKept,
   controlLifted,
@@ -57,6 +63,7 @@ import {
   historyReplay,
   type StepRange,
 } from "../../schema/locks";
+import { isRangeMarker } from "../../schema/preservedFragments";
 import {
   innermostDepth,
   isWrapperType,
@@ -135,22 +142,8 @@ function emptyOf(control: Mark, wearing: readonly Mark[]): PMNode {
   );
 }
 
-/**
- * Whether two carriers stand for one and the same control: a mark and the node it stands as once
- * it holds nothing, or two marks that differ in nothing but the depth a node holding nothing
- * could not keep.
- */
-function sameControl(a: Pick<Mark, "attrs">, b: Pick<Mark, "attrs">): boolean {
-  return a.attrs.key === b.attrs.key && a.attrs.sdtPrefix === b.attrs.sdtPrefix;
-}
-
 function wearsControl(node: PMNode | null | undefined, control: Mark): boolean {
   return controlsOf(node).some((worn) => sameControl(worn, control));
-}
-
-/** Whether the control is kept at all, rather than going with the edit (`w:temporary`) */
-function kept(control: Mark): boolean {
-  return !goesWithEdit(controlFactsOf(OWN_CONTROL_ATTRS, control.attrs));
 }
 
 /**
@@ -164,7 +157,8 @@ function controlsContinued(doc: PMNode, pos: number): readonly Mark[] {
   const after = controlsOf($pos.nodeAfter);
   const own = isEmptyInlineControl(before) ? [controlOfEmpty(before)] : [];
   return [...controlsOf(before), ...own].filter(
-    (control) => kept(control) && !after.some((other) => other.eq(control))
+    (control) =>
+      outlivesEdit(control) && !after.some((other) => other.eq(control))
   );
 }
 
@@ -320,11 +314,16 @@ function stepFill(
   | (Pick<Written, "controls" | "first"> & Pick<Fill, "runs" | "run" | "worn">)
   | null {
   const { from, to } = insertion;
-  if (from < to) {
+  if (!showsAsCaret(doc.resolve(from), doc.resolve(to))) {
     const held = placeholderIn(doc, from, to, formatting);
-    const worn = runOf(doc.nodeAt(from));
     return (
-      held && { runs: null, run: held.heir, worn, controls: [], first: null }
+      held && {
+        runs: null,
+        run: held.heir,
+        worn: held.worn,
+        controls: [],
+        first: null,
+      }
     );
   }
   if (!writesText(insertion.slice)) return null;
@@ -335,7 +334,7 @@ function stepFill(
   return {
     runs,
     run: source.run,
-    controls: controlsOf(first).filter(kept),
+    controls: controlsOf(first).filter(outlivesEdit),
     first,
   };
 }
@@ -348,37 +347,23 @@ function stepControls(
   before: readonly StepMap[]
 ): Pick<Written, "controls" | "first"> | null {
   if (step.from < step.to) {
-    const spans = controlsWrittenInto(doc, step.from, step.to);
-    const controls = spans.map((span) => span.mark).filter(kept);
+    const controls = controlsKept(doc, step.from, step.to);
     if (controls.length === 0) return null;
+    const spans = controlsWrittenInto(doc, step.from, step.to);
     const innermost = Math.max(...spans.map((span) => span.from));
-    return { controls, first: doc.nodeAt(innermost) };
+    return {
+      controls: controls.map(({ mark }) => mark),
+      first: doc.nodeAt(innermost),
+    };
   }
-  if (continuing === null) return null;
+  // A marker the guards put back beside the caret is not written there
+  if (continuing === null || step.slice.content.content.every(isRangeMarker)) {
+    return null;
+  }
   if (new Mapping(before).map(continuing.at) !== step.from) return null;
   const controls = controlsContinued(doc, step.from);
   if (controls.length === 0) return null;
   return { controls, first: doc.resolve(step.from).nodeBefore };
-}
-
-/** Whether this node carries the wrapper, a control standing as the node itself included */
-function carries(node: PMNode, wrapper: Mark): boolean {
-  if (wrapper.type !== docxSchema.marks.sdt) return wrapper.isInSet(node.marks);
-  return (
-    (isEmptyInlineControl(node) && sameControl(node, wrapper)) ||
-    wearsControl(node, wrapper)
-  );
-}
-
-/** Whether a wrapper still stands anywhere in the document */
-function stands(doc: PMNode, wrapper: Mark): boolean {
-  let found = false;
-  doc.descendants((node) => {
-    if (found) return false;
-    found = carries(node, wrapper);
-    return !found;
-  });
-  return found;
 }
 
 /**
@@ -394,11 +379,49 @@ function marksWith(
   return set;
 }
 
+/** The markup of the range markers standing in front of the control in its paragraph */
+function markersAhead(doc: PMNode, control: Mark): ReadonlySet<unknown> {
+  let ahead: ReadonlySet<unknown> | null = null;
+  doc.descendants((node) => {
+    if (ahead !== null) return false;
+    const at = node.children.findIndex((child) => wearsControl(child, control));
+    if (at < 0) return !node.inlineContent;
+    const before = node.children.slice(0, at).filter(isRangeMarker);
+    ahead = new Set(before.map(({ attrs }) => attrs.xml));
+    return false;
+  });
+  return ahead ?? new Set();
+}
+
+/** The spot beside this one behind these markers and in front of the others standing there */
+function spotBehind(
+  doc: PMNode,
+  pos: number,
+  ahead: ReadonlySet<unknown>
+): number {
+  let spot = pos;
+  for (;;) {
+    const before = doc.resolve(spot).nodeBefore;
+    if (!before || !isRangeMarker(before)) break;
+    spot -= before.nodeSize;
+  }
+  for (let at = spot; ; ) {
+    const after = doc.resolve(at).nodeAfter;
+    if (!after || !isRangeMarker(after)) return spot;
+    at += after.nodeSize;
+    if (ahead.has(after.attrs.xml)) spot = at;
+  }
+}
+
 /**
  * Lays each control back over what the edit wrote into it, and leaves one that holds nothing any
- * more standing as a node where its text stood.
+ * more standing as a node where its text stood, among the same markers as in the document `before`.
  */
-function keepControls(tr: Transaction, written: readonly Written[]): void {
+function keepControls(
+  tr: Transaction,
+  written: readonly Written[],
+  before: PMNode
+): void {
   const settled = tr.steps.length;
   for (const stretch of written) {
     const since = tr.mapping.slice(settled);
@@ -414,10 +437,13 @@ function keepControls(tr: Transaction, written: readonly Written[]): void {
         }
       }
     }
-    const gone = stretch.controls.filter((control) => !stands(tr.doc, control));
+    const gone = stretch.controls.filter(
+      (control) => !wrapperStands(tr.doc, control)
+    );
     const innermost = gone.at(-1);
     if (innermost === undefined) continue;
-    tr.insert(from, emptyOf(innermost, wrappersAround(tr.doc, stretch, gone)));
+    const spot = spotBehind(tr.doc, from, markersAhead(before, innermost));
+    tr.insert(spot, emptyOf(innermost, wrappersAround(tr.doc, stretch, gone)));
   }
 }
 
@@ -445,7 +471,7 @@ export function keepEmptiedControls(
 ): Transaction {
   const formatting = documentFormatting(state);
   const { written } = writtenStretches([deletion], null, null, formatting);
-  keepControls(deletion, written);
+  keepControls(deletion, written, deletion.before);
   return deletion;
 }
 
@@ -472,7 +498,7 @@ function wrappersAround(
       (mark) =>
         gone.some(
           (control) => mark.type === control.type && sameControl(control, mark)
-        ) || stands(doc, mark)
+        ) || wrapperStands(doc, mark)
     );
 }
 
@@ -504,16 +530,24 @@ function dropRefilled(tr: Transaction, written: readonly Written[]): void {
   for (const { from, to } of refilled.reverse()) tr.delete(from, to);
 }
 
+/** Whether nothing but range markers stands between the two spots */
+function standsBeside(doc: PMNode, a: number, b: number): boolean {
+  return showsAsCaret(doc.resolve(a), doc.resolve(b));
+}
+
 /** The marks for a caret where a placeholder was taken away and nothing written yet. null for none */
 function marksLeft(
-  { mapping, selection }: Transaction,
+  { doc, mapping, selection }: Transaction,
   filled: readonly Fill[],
   stored: readonly Mark[] | null
 ): readonly Mark[] | null {
   const { empty, $from } = selection;
   const left = filled.find(
     ({ runs, written: { from, to } }) =>
-      runs === null && from === to && empty && mapping.map(from) === $from.pos
+      runs === null &&
+      from === to &&
+      empty &&
+      standsBeside(doc, mapping.map(from), $from.pos)
   );
   return left ? withRun(stored ?? $from.marks(), left.run) : stored;
 }
@@ -584,7 +618,9 @@ function continuingAfter(
     return null;
   }
   const at = caret.pos;
-  const wrote = written.find(({ to }) => tr.mapping.map(to, 1) === at);
+  const wrote = written.find(({ to }) =>
+    standsBeside(tr.doc, tr.mapping.map(to, 1), at)
+  );
   if (wrote) {
     const marks = marksLeft(tr, filled, wrote.first?.marks ?? null) ?? [];
     return { at, format: marks.filter((mark) => !isWrapperType(mark.type)) };
@@ -667,7 +703,7 @@ export function controlContents(): Plugin<Continuing> {
       const tr = newState.tr.setMeta(controlKept, true);
       // The controls go on before the runs come off, so a control never stands on nothing in
       // between those two steps
-      keepControls(tr, written);
+      keepControls(tr, written, oldState.doc);
       dropRefilled(tr, written);
       restyleFilled(tr, filled);
       dropFilled(tr, filled);

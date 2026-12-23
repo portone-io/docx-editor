@@ -91,7 +91,7 @@ function tableMarkerState(
   const body =
     `<w:tbl>${TABLE_GRID}${position === "table" ? marker : ""}` +
     `<w:tr>${position === "rowStart" ? marker : ""}${TABLE_CELL}${position === "cell" ? marker : ""}</w:tr>` +
-    `${position === "rowEnd" ? marker : ""}</w:tbl><w:p>${BOOKMARK_END}${runXml("after")}</w:p>`;
+    `${position === "rowEnd" ? marker : ""}</w:tbl><w:p>${runXml("after")}${BOOKMARK_END}</w:p>`;
   const state = bookmarked(body);
   const cell = nodeRange(state.doc, "tableCell");
   return state.apply(
@@ -133,6 +133,19 @@ describe("markers stored around table content", () => {
       }
     }
   );
+
+  it("lets a table go with a bookmark that reaches around it alone", () => {
+    const state = bookmarked(
+      `<w:tbl>${BOOKMARK_START}${TABLE_GRID}<w:tr>${TABLE_CELL}</w:tr></w:tbl><w:p>${BOOKMARK_END}${runXml("after")}</w:p>`
+    );
+    const table = nodeRange(state.doc, "table");
+    const { doc } = state.apply(state.tr.delete(table.from, table.to));
+
+    expect(doc.childCount).toBe(1);
+    expect(doc.child(0).children.map((node) => node.type.name)).toEqual([
+      "text",
+    ]);
+  });
 
   it("lets a row carrying only a proofing trace be deleted", () => {
     let state = bookmarked(

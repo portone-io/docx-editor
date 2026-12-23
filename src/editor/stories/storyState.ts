@@ -36,6 +36,7 @@ import { documentProtection } from "../plugins/documentProtection";
 import { inlinePlugins } from "../plugins/inlinePlugins";
 import { docxKeymap, NOTE_KEYS } from "../plugins/keymap";
 import { lockedContent } from "../plugins/lockedContent";
+import { markedText } from "../plugins/markedText";
 import { numberingMarkers } from "../plugins/numberingDecorations";
 import type { SurfaceCapabilities, SurfaceCapability } from "./storyView";
 
@@ -109,6 +110,7 @@ export function storyEditorState({
       dropCursor(),
       docxClipboard({ normalizers }),
       tableEditing(),
+      markedText(),
       ...inlinePlugins(),
       controlLifecycle(),
       displayDerivation(),

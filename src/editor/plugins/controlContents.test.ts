@@ -11,7 +11,8 @@ import type { Mark, Node as PMNode } from "prosemirror-model";
 import { Fragment, Slice } from "prosemirror-model";
 import { type EditorState, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { drawnFile, END, START } from "../../__testing__/bookmarks";
 import { documentXmlOf, makeDocx } from "../../__testing__/docx";
 import {
   openComposition,
@@ -22,10 +23,13 @@ import {
 import { importDocx } from "../../docx/importDocx";
 import { docxSchema } from "../../schema";
 import { wrappersOf } from "../../schema/wrappers";
+import { defineClipboardEvent } from "../clipboard/__testing__/clipboardEvent";
 import { toggleBold } from "../commands/formattingCommands";
 import { redo, undo } from "../commands/historyCommands";
 import { createEditorView, editorStateForSession } from "../createEditor";
+import { documentOf } from "../editorDocument";
 import { keepEmptiedControls } from "./controlContents";
+import { docxKeymap } from "./keymap";
 
 const run = (text: string) =>
   `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
@@ -447,6 +451,57 @@ describe("a composition opening over everything a control holds", () => {
     openComposition(view);
     view.dispatch(view.state.tr.insertText("나"));
     expect(controlTexts(view.state.doc)).toEqual(["가나"]);
+  });
+});
+
+describe("a bookmark around a control", () => {
+  const MARKED = (...content: string[]) =>
+    `<w:p>${run("a")}${START(1)}${content.join("")}${END(1)}${run("z")}</w:p>`;
+
+  beforeAll(defineClipboardEvent);
+
+  const FILLS: readonly [string, (view: EditorView) => void][] = [
+    ["typing", (view) => view.dispatch(view.state.tr.insertText("각"))],
+    ["a composition", (view) => compose(view, 1, ["ㄱ", "가", "각"])],
+    [
+      "Backspace and typing",
+      (view) => {
+        docxKeymap.Backspace(view.state, view.dispatch);
+        view.dispatch(view.state.tr.insertText("각"));
+      },
+    ],
+    [
+      "Backspace and a composition",
+      (view) => {
+        docxKeymap.Backspace(view.state, view.dispatch);
+        compose(view, 1, ["ㄱ", "가", "각"]);
+      },
+    ],
+    ["a paste", (view) => view.pasteText("각")],
+  ];
+
+  it.each(FILLS)("stays around it through %s", (_how, fill) => {
+    for (const [content, filled] of [
+      [control(run(PLACEHOLDER)), "a[1{각}1]z"],
+      [control(control(run(PLACEHOLDER), { id: 6 })), "a[1{{각}}1]z"],
+    ]) {
+      const view = overHint(MARKED(content));
+      const before = view.state.doc;
+      const { session } = documentOf(view.state);
+      fill(view);
+      expect(session && drawnFile(view.state.doc, session)).toBe(filled);
+
+      while (undo(view.state, view.dispatch));
+      expect(view.state.doc.eq(before)).toBe(true);
+    }
+  });
+
+  it("is taken back with a composition in one undo", () => {
+    const view = overHint(MARKED(control(run(PLACEHOLDER))));
+    const before = view.state.doc;
+    compose(view, 1, ["ㄱ", "가", "각"]);
+    undo(view.state, view.dispatch);
+    expect(view.state.doc.eq(before)).toBe(true);
   });
 });
 

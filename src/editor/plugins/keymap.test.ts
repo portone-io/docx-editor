@@ -120,6 +120,18 @@ describe("Backspace", () => {
     expect(docxKeymap.Backspace(select(state, afterBlank))).toBe(false);
   });
 
+  it("reaches past an empty control and a bookmark's end beside it", () => {
+    const body =
+      '<w:p><w:r><w:t>ab</w:t></w:r><w:bookmarkStart w:id="1" w:name="b"/><w:bookmarkEnd w:id="1"/>' +
+      '<w:sdt><w:sdtPr><w:id w:val="9"/></w:sdtPr><w:sdtContent/></w:sdt></w:p>';
+    const state = createEditorState(importDocx(makeDocx(body)).doc);
+    const end = state.doc.child(0).content.size + 1;
+
+    expect(
+      runCommand(select(state, end), docxKeymap.Backspace).doc.textContent
+    ).toBe("a");
+  });
+
   it("leaves a non-empty paragraph after a table to the base keymap", () => {
     const state = tableFollowedByParagraph(
       '<w:r><w:t xml:space="preserve">after</w:t></w:r>'

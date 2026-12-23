@@ -3,11 +3,15 @@
  * carries and the protection the editor runs under (`schema/protection`) among them. A rejected IME
  * edit also ends the browser composition on the next frame so ProseMirror cannot remain stuck in
  * composing state.
+ *
+ * An edit that touches invisible range markers is let through with the steps that settle them added
+ * to it here (`schema/keptMarkers`), so no state ever stands with half of a pair.
  */
 
 import { Plugin } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { transactionAllowed } from "../../schema/guards";
+import { settleMarkers } from "../../schema/keptMarkers";
 
 /**
  * Ends the composition the refusal has already broken, and redraws where it stood.
@@ -51,7 +55,8 @@ export function lockedContent(): Plugin {
     },
     filterTransaction(tr, state) {
       const allowed = transactionAllowed(tr, state);
-      if (!allowed) afterRefusal();
+      if (allowed) settleMarkers(tr, state);
+      else afterRefusal();
       return allowed;
     },
   });

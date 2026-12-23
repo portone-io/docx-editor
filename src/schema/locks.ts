@@ -33,6 +33,7 @@ import {
 } from "./controlAttrs";
 import type { EditIntent, StepGuard } from "./editGuard";
 import { docxSchema } from "./index";
+import { isRangeMarker } from "./preservedFragments";
 import { wrappersOf } from "./wrappers";
 
 /**
@@ -338,8 +339,8 @@ function overlaps(range: StepRange, span: StepRange): boolean {
 }
 
 /**
- * Whether this inline node puts nothing on the page: a control holding nothing, a comment's range
- * marker, a run holding no characters, or a preserved element drawn as nothing, such as a bookmark.
+ * Whether this node puts nothing on the page: a control holding nothing, a comment's marker, a run
+ * holding no characters, or a preserved element drawn as nothing, such as a bookmark.
  *
  * A run holding no characters counts even where its highlight is drawn, since it holds no text.
  */
@@ -347,8 +348,10 @@ export function drawsNothing(node: PMNode): boolean {
   switch (node.type.name) {
     case "commentStart":
     case "commentEnd":
+    case "commentReference":
     case "emptyRun":
       return true;
+    case "rawBlock":
     case "rawInline":
     case "rawRunContent":
       return node.attrs.display === "hidden";
@@ -459,7 +462,8 @@ function spanShut(
  * These are the controls the stretch stands within (`standsWithin`) whose contents no lock of
  * their own shuts, which is what the lock guard reads as an edit of the contents rather than a
  * deletion. What takes the stretch's place belongs inside each of them, and a control the
- * replacement leaves holding nothing still stands (`editor/plugins/controlContents`).
+ * replacement leaves holding nothing still stands (`editor/plugins/controlContents`). A stretch
+ * of range markers alone draws as a caret beside the control, and is written at like one.
  */
 export function controlsWrittenInto(
   doc: PMNode,
@@ -472,6 +476,7 @@ export function controlsWrittenInto(
     return [];
   }
   const block: Textblock = { node: $from.parent, start: $from.start() };
+  if (doc.slice(from, to).content.content.every(isRangeMarker)) return [];
   const range: StepRange = { from, to };
   const spans = controlSpans(block);
   return spans.filter(
@@ -595,7 +600,7 @@ function rangeTouchesLocked(doc: PMNode, from: number, to: number): boolean {
  * Whether something inserted at this spot would land inside a locked control, whether it stands as
  * a mark or as a container.
  */
-function insertionInsideLocked(doc: PMNode, pos: number): boolean {
+export function insertionInsideLocked(doc: PMNode, pos: number): boolean {
   const $pos = doc.resolve(pos);
   const inside = controlsAcross($pos);
   return (
@@ -612,7 +617,7 @@ function markShut(doc: PMNode, from: number, to: number): boolean {
 }
 
 /** Whether a lock shuts putting something in place of what stands in this stretch */
-function replaceShut(doc: PMNode, from: number, to: number): boolean {
+export function replaceShut(doc: PMNode, from: number, to: number): boolean {
   return from === to
     ? insertionInsideLocked(doc, from)
     : rangeShut(doc, { from, to, takesAway: true });

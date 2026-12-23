@@ -43,6 +43,17 @@ export interface InlineControlReport {
   empty: boolean;
 }
 
+/** The body as a reader has it before them, with the invisible range markers told apart */
+export interface ShownReport {
+  /** Each block's properties, and the text and formatting of its runs */
+  paragraphs: string[];
+  /** The selection, counted as if no marker stood in the body */
+  from: number;
+  to: number;
+  /** The markers, in document order */
+  markers: string[];
+}
+
 export interface SelectionReport {
   from: number;
   to: number;
@@ -98,6 +109,7 @@ export interface DocxHarness {
   tableRows(): number;
   /** Locks `length` characters `offset` into a block's content */
   lock(blockIndex: number, offset: number, length: number): boolean;
+  shown(): ShownReport;
   /** The text every locked control in the document holds */
   lockedText(): string;
   /** Every inline content control the body holds, in document order */

@@ -7,6 +7,7 @@
  * composition events the browser fired.
  */
 
+import { Fragment } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { useEffect, useState } from "react";
@@ -18,6 +19,7 @@ import { lockSelection } from "../../src/editor/commands/lockCommands";
 import type { EditRefusal } from "../../src/editor/editRefusal";
 import { isEmptyRun } from "../../src/schema/emptyRuns";
 import { lockedMarkOf } from "../../src/schema/locks";
+import { isRangeMarker } from "../../src/schema/preservedFragments";
 import { storyKey } from "../../src/schema/stories";
 import { editorAttributes } from "../../src/styles/classNames";
 import "../../src/styles/editor.css";
@@ -27,7 +29,9 @@ import type {
   CompositionCounts,
   DocxHarness,
   InlineControlReport,
+  ShownReport,
 } from "./api";
+import { bookmarkFixture } from "./bookmarkFixture";
 import { emptyRunFixture } from "./emptyRunFixture";
 import { inlineControlFixture } from "./inlineControlFixture";
 import { lockedRowsFixture } from "./lockedRowsFixture";
@@ -62,7 +66,9 @@ async function loadFixture(name: string): Promise<DocxBytes> {
     name === "inline-controls" ||
     name === "locked-rows" ||
     name === "table-tab" ||
-    name === "empty-runs";
+    name === "empty-runs" ||
+    name === "bookmarks" ||
+    name === "bookmarks-removed";
   // The notes document is built over the demo, whose header and footer it keeps
   const fixture =
     name === "notes" ? "demo" : generated ? DEFAULT_FIXTURE : name;
@@ -76,6 +82,10 @@ async function loadFixture(name: string): Promise<DocxBytes> {
   if (name === "locked-rows") return lockedRowsFixture(bytes);
   if (name === "table-tab") return tableTabFixture(bytes);
   if (name === "empty-runs") return emptyRunFixture(bytes);
+  if (name === "bookmarks") return bookmarkFixture(bytes, { marked: true });
+  if (name === "bookmarks-removed") {
+    return bookmarkFixture(bytes, { marked: false });
+  }
   return bytes;
 }
 
@@ -310,6 +320,29 @@ function noteOpening(
     : first.children.map((child) => child.type.name);
 }
 
+function shown(view: EditorView): ShownReport {
+  const { doc, selection } = view.state;
+  const markers: string[] = [];
+  let from = selection.from;
+  let to = selection.to;
+  doc.descendants((node, pos) => {
+    if (!isRangeMarker(node)) return;
+    markers.push(String(node.attrs.xml));
+    if (pos < selection.from) from -= node.nodeSize;
+    if (pos < selection.to) to -= node.nodeSize;
+  });
+  const paragraphs = doc.children.map((block) => {
+    const runs = Fragment.fromArray(
+      block.children.filter((child) => !isRangeMarker(child))
+    ).content.map(
+      ({ text, type, marks }) =>
+        `${text ?? type.name}${marks.map((mark) => mark.attrs.rPr ?? "").join("")}`
+    );
+    return `${block.attrs.pPr ?? ""}${runs.join("|")}`;
+  });
+  return { paragraphs, from, to, markers };
+}
+
 /** Every edit the editor turned down since the page opened, in the order it did */
 const refusals: EditRefusal[] = [];
 
@@ -393,6 +426,7 @@ function install(view: EditorView): void {
     refusals: () => [...refusals],
     rightClick: () => rightClick(view),
     tableRows: () => tableRows(view),
+    shown: () => shown(view),
     lockedText: () => lockedText(view),
     inlineControls: () => inlineControls(view),
     emptyRuns: () => emptyRunCount(view),

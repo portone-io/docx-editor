@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import type { Node as PMNode } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
@@ -39,10 +40,10 @@ afterEach(() => {
   opened.main = null;
 });
 
-function mainView(body: string = NOTE_BODY): EditorView {
+function mainView(bytes: Uint8Array = makeNotesDocx()): EditorView {
   const view = createEditorView({
     mount: document.createElement("div"),
-    state: editorStateForSession(importDocx(makeNotesDocx(body))),
+    state: editorStateForSession(importDocx(bytes)),
     onStateChange: () => {},
   });
   opened.main = view;
@@ -96,6 +97,20 @@ function footnoteIn(doc: PMNode): PMNode | null {
   return storyOf(doc, FOOTNOTE);
 }
 
+/** The notes package with a bookmark around the words of the footnote's first line */
+function bookmarkedNotes(): Uint8Array {
+  const parts = unzipSync(makeNotesDocx());
+  const words = '<w:r><w:t xml:space="preserve">Footnote body</w:t></w:r>';
+  const notes = strFromU8(parts["word/footnotes.xml"]);
+  parts["word/footnotes.xml"] = strToU8(
+    notes.replace(
+      words,
+      `<w:bookmarkStart w:id="1" w:name="b"/>${words}<w:bookmarkEnd w:id="1"/>`
+    )
+  );
+  return zipSync(parts);
+}
+
 describe("the view one story is edited in", () => {
   it("writes a keystroke into the host and nowhere else", () => {
     const main = mainView();
@@ -110,6 +125,44 @@ describe("the view one story is edited in", () => {
     expect(main.state.doc.textContent).toBe(bodyBefore);
     // The document holds the one history both surfaces share, so the edit is there to take back
     expect(undo(main.state)).toBe(true);
+  });
+
+  it("keeps the bookmark around words replaced in part or joined to the line below", () => {
+    const main = mainView(bookmarkedNotes());
+    const story = openFootnote(main);
+    const markers = () =>
+      footnoteIn(main.state.doc)
+        ?.child(0)
+        .children.map(({ type }) => type.name);
+    const line = story.view.state.doc.child(0);
+    const number = "rawRunContent";
+    const select = (from: number, to: number) =>
+      story.view.dispatch(
+        story.view.state.tr.setSelection(
+          TextSelection.create(story.view.state.doc, from, to)
+        )
+      );
+
+    select(line.content.size - 4, line.content.size);
+    story.view.dispatch(story.view.state.tr.insertText("New"));
+    expect(storyText(footnoteIn(main.state.doc))).toBe(
+      "Footnote New\nSecond line"
+    );
+    expect(markers()).toEqual([number, "rawInline", "text", "rawInline"]);
+
+    const end = 1 + story.view.state.doc.child(0).content.size;
+    select(end - 1, end - 1);
+    expect(pressed(story.view, "Delete", { mod: false })).toBe(true);
+    expect(storyText(footnoteIn(main.state.doc))).toBe(
+      "Footnote NewSecond line"
+    );
+    expect(markers()).toEqual([
+      number,
+      "rawInline",
+      "text",
+      "rawInline",
+      "text",
+    ]);
   });
 
   it("takes an edit back from inside the story through the host's history", () => {
@@ -208,7 +261,7 @@ describe("the view one story is edited in", () => {
   });
 
   it("reads a paste against the paper its snapshot names", () => {
-    const main = mainView(NOTE_BODY + LETTER_SECT_PR);
+    const main = mainView(makeNotesDocx(NOTE_BODY + LETTER_SECT_PR));
     const story = openFootnote(main);
 
     const context = readContextOf(story.view.state, document);

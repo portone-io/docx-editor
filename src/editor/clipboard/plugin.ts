@@ -24,6 +24,7 @@ import { clipboardSerializer, clipboardText } from "../../schema/clipboard";
 import { numIdsIn } from "../commands/listCommands";
 import { documentOf } from "../editorDocument";
 import { marksWrittenAt } from "../formatSource";
+import { sliceWithMarkers } from "../markerEdits";
 import { insertPlainText } from "../plainText";
 import { moveCaretToDrop } from "../plugins/dropCaret";
 import { documentNumbering } from "../plugins/numberingDecorations";
@@ -221,7 +222,8 @@ export function docxClipboard(options: ClipboardOptions = {}): Plugin {
         return plainTextSlice(text, marksWrittenAt(view.state, context));
       },
       clipboardTextSerializer: clipboardText,
-      transformCopied(slice, view) {
+      transformCopied(selected, view) {
+        const slice = sliceWithMarkers(view.state, selected);
         // The slice is kept as it stands: what the wrappers are emptied of below leaves for the
         // clipboard, and a paste back into this session is given what was copied instead
         const route: CopyRoute = draggingOut ? "drag" : "clipboard";
