@@ -21,8 +21,9 @@ import {
 import { importDocx } from "../../docx/importDocx";
 import { docxSchema } from "../../schema";
 import { wrappersOf } from "../../schema/wrappers";
-import { undo } from "../commands/historyCommands";
+import { redo, undo } from "../commands/historyCommands";
 import { createEditorView, editorStateForSession } from "../createEditor";
+import { keepEmptiedControls } from "./controlContents";
 
 const run = (text: string) =>
   `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
@@ -414,5 +415,154 @@ describe("a composition opening over everything a control holds", () => {
     openComposition(view);
     view.dispatch(view.state.tr.insertText("나"));
     expect(controlTexts(view.state.doc)).toEqual(["가나"]);
+  });
+});
+
+describe("taking back a composition over everything a control holds", () => {
+  const aroundParagraph = (content: string) =>
+    '<w:sdt><w:sdtPr><w:id w:val="7"/><w:showingPlcHdr/></w:sdtPr>' +
+    `<w:sdtContent>${content}</w:sdtContent></w:sdt>`;
+
+  /** Longer than the history waits before it starts a step of its own */
+  const PAUSE = 700;
+
+  /** Ordinary text, which every control is held against, then the controls */
+  const BODIES: Readonly<Record<string, string>> = {
+    "ordinary text": `<w:p>${run("From ")}${boldRun(PLACEHOLDER)}${run(" on")}</w:p>`,
+    "a control": BETWEEN("<w:showingPlcHdr/>"),
+    "a control locked against deletion": BETWEEN(lock("sdtLocked")),
+    "a control inside another": `<w:p>${control(control(run(PLACEHOLDER)), { id: 6 })}</w:p>`,
+    "a control inside a temporary one": `<w:p>${control(
+      control(run(PLACEHOLDER)),
+      { id: 6, props: "<w:temporary/>" }
+    )}</w:p>`,
+    "a control around a paragraph": aroundParagraph(
+      `<w:p>${run(PLACEHOLDER)}</w:p>`
+    ),
+    "a control in a control around a paragraph": aroundParagraph(ALONE),
+  };
+
+  function overHint(body: string): EditorView {
+    const view = openEditor(body);
+    const { from, to } = placeholder(view.state.doc);
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to))
+    );
+    return view;
+  }
+
+  /** Composes one word the way ProseMirror reports it, each syllable in place of the one before */
+  function compose(
+    view: EditorView,
+    id: number,
+    syllables: readonly string[],
+    pause = 0
+  ): void {
+    openComposition(view);
+    const opened = Date.now();
+    syllables.forEach((syllable, index) => {
+      const { tr, selection } = view.state;
+      const { length } = syllables[index - 1] ?? "";
+      view.dispatch(
+        tr
+          .insertText(syllable, selection.from - length, selection.from)
+          .setMeta("composition", id)
+          .setTime(opened + pause)
+      );
+    });
+  }
+
+  /** The documents each undo gives, then the ones each redo gives */
+  function history(view: EditorView): { undone: PMNode[]; redone: PMNode[] } {
+    const undone: PMNode[] = [];
+    const redone: PMNode[] = [];
+    while (undo(view.state, (tr) => view.dispatch(tr))) {
+      undone.push(view.state.doc);
+    }
+    while (redo(view.state, (tr) => view.dispatch(tr))) {
+      redone.push(view.state.doc);
+    }
+    return { undone, redone };
+  }
+
+  function expectSteps(view: EditorView, opened: PMNode, steps: number): void {
+    const written = view.state.doc;
+    const { undone, redone } = history(view);
+    expect(undone).toHaveLength(steps);
+    expect(undone.at(-1)?.eq(opened)).toBe(true);
+    expect(redone).toHaveLength(steps);
+    expect(redone.at(-1)?.eq(written)).toBe(true);
+  }
+
+  const over = Object.entries(BODIES);
+
+  it.each(over)("takes one undo and one redo over %s", (_name, body) => {
+    const view = overHint(body);
+    const opened = view.state.doc;
+    compose(view, 1, ["ㅎ", "하", "한"]);
+    expect(view.state.doc.textContent).toContain("한");
+    expectSteps(view, opened, 1);
+  });
+
+  it.each(over)("takes the next word with it over %s", (_name, body) => {
+    const view = overHint(body);
+    const opened = view.state.doc;
+    compose(view, 1, ["ㅎ", "한"]);
+    compose(view, 2, ["ㄱ", "글"]);
+    expect(view.state.doc.textContent).toContain("한글");
+    expectSteps(view, opened, 1);
+  });
+
+  it.each(over)(
+    "parts the composition from the deletion after a pause over %s",
+    (_name, body) => {
+      const view = overHint(body);
+      const opened = view.state.doc;
+      compose(view, 1, ["ㅎ", "한"], PAUSE);
+      expectSteps(view, opened, 2);
+    }
+  );
+
+  it.each(over)(
+    "takes one undo when nothing is left of it over %s",
+    (_name, body) => {
+      const view = overHint(body);
+      const opened = view.state.doc;
+      compose(view, 1, ["ㅎ", ""]);
+      expectSteps(view, opened, 1);
+    }
+  );
+
+  it("comes off and goes back on whole while it is still open", () => {
+    const view = overHint(BETWEEN("<w:showingPlcHdr/>"));
+    const opened = view.state.doc;
+    compose(view, 1, ["ㅎ", "하"]);
+    undo(view.state, (tr) => view.dispatch(tr));
+    expect(view.state.doc.eq(opened)).toBe(true);
+    redo(view.state, (tr) => view.dispatch(tr));
+    expect(controlTexts(view.state.doc)).toEqual(["하"]);
+  });
+
+  it("stands both controls again in the deletion alone where one holds the other", () => {
+    const { state } = open(BODIES["a control inside another"] ?? "");
+    const { from, to } = placeholder(state.doc);
+    const deletion = keepEmptiedControls(state.tr.delete(from, to));
+
+    const { state: kept, transactions } = state.applyTransaction(deletion);
+    expect(transactions.filter((tr) => tr.docChanged)).toHaveLength(1);
+    const stored = kept.storedMarks ?? [];
+    expect(
+      stored.filter((mark) => mark.type === docxSchema.marks.sdt)
+    ).toHaveLength(2);
+  });
+
+  it("leaves the control where it stood after a deletion made in several steps", () => {
+    const { state } = open(BETWEEN());
+    const { from, to } = placeholder(state.doc);
+    const deletion = () => state.tr.delete(1, 4).delete(from - 3, to - 3);
+
+    const kept = keepEmptiedControls(deletion());
+    expect(emptyControls(kept.doc)).toHaveLength(1);
+    expect(kept.doc.eq(state.apply(deletion()).doc)).toBe(true);
   });
 });

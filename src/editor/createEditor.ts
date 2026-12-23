@@ -131,8 +131,8 @@ export function createEditorState(
       // and this one hands every composition on
       compositionSelection(),
       // Keeps an inline control through an edit of everything it holds. It stands ahead of every
-      // plugin appending to an edit, which then sees the control it kept, and behind the one above,
-      // whose deletion it keeps the control through before a composition opens
+      // plugin appending to an edit, which then sees the control it kept. The deletion the one above
+      // makes before a composition opens keeps the control itself
       controlContents(),
       // What the caret writes with, behind the one above so the marks it gives a caret it keeps
       // inside a control win
