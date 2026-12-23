@@ -8,6 +8,7 @@ import { rangeOfText } from "../__testing__/editing";
 import { importDocx } from "../docx/importDocx";
 import type { EditingProtection } from "../schema/protection";
 import { addComment } from "./commands/commentCommands";
+import { redo } from "./commands/historyCommands";
 import { createEditorState, createEditorView } from "./createEditor";
 
 const run = (text: string) =>
@@ -47,6 +48,20 @@ function pressUndo(view: EditorView): KeyboardEvent {
   const event = new KeyboardEvent("keydown", {
     key: "z",
     keyCode: 90,
+    ctrlKey: !mac,
+    metaKey: mac,
+    bubbles: true,
+    cancelable: true,
+  });
+  view.dom.dispatchEvent(event);
+  return event;
+}
+
+/** Shift and the undo key as they arrive with Caps Lock on, the letter not raised by the Shift */
+function pressRedoUnderCapsLock(view: EditorView): KeyboardEvent {
+  const event = new KeyboardEvent("keydown", {
+    key: "z",
+    shiftKey: true,
     ctrlKey: !mac,
     metaKey: mac,
     bubbles: true,
@@ -99,4 +114,36 @@ describe("the undo key", () => {
     pressUndo(view);
     expect(view.state.doc.textContent).toBe("Alpha beta");
   });
+});
+
+describe("the redo key with Caps Lock on", () => {
+  it.each<{ protection: EditingProtection; sheet: string }>([
+    { protection: "none", sheet: "editable" },
+    { protection: "comments", sheet: "not editable" },
+  ])(
+    "never undoes while the sheet is $sheet, and keeps the browser off the key",
+    ({ protection }) => {
+      const view = openView(protection);
+      const { from, to } = rangeOfText(view.state.doc, "beta");
+      view.dispatch(
+        view.state.tr.setSelection(
+          TextSelection.create(view.state.doc, from, to)
+        )
+      );
+      addComment({ text: "note", author: "Me", authorId: "me" })(
+        view.state,
+        (tr) => view.dispatch(tr)
+      );
+      pressUndo(view);
+      expect(commentCount(view)).toBe(0);
+
+      for (const press of ["with one left", "with nothing left"]) {
+        const event = pressRedoUnderCapsLock(view);
+        expect(commentCount(view), press).toBe(1);
+        expect(event.defaultPrevented, press).toBe(true);
+      }
+      // The command still says there is nothing to redo, which a toolbar draws its button from
+      expect(redo(view.state)).toBe(false);
+    }
+  );
 });
