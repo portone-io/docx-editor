@@ -391,6 +391,18 @@ export interface RowProps {
   format: RowFormat;
 }
 
+/** Writes a row height the content may grow past, even over a height the row held exactly. */
+export function editRowHeightFloor(
+  trPr: string | null,
+  heightPt: number
+): RowProps | null {
+  if (trPr === null) return editRowHeight(null, heightPt);
+  const props = parseProps(trPr);
+  if (!props) return null;
+  const unsized = renderProps(setChild(props, "trHeight", null)) || null;
+  return editRowHeight(unsized, heightPt);
+}
+
 /** Writes a row height in points while retaining unrelated `w:trPr` content. */
 export function editRowHeight(
   trPr: string | null,

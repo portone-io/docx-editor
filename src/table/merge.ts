@@ -11,10 +11,13 @@ import {
   selectedRect,
   TableMap,
 } from "prosemirror-tables";
+import { editRowHeightFloor } from "../docx/tableFormatting";
 import {
+  repeatsHeader,
   spanCount,
   type TableWidth,
   type TableWidthType,
+  toRowFormat,
   toTableWidth,
   widthNumber,
   withWidthNumber,
@@ -26,7 +29,14 @@ import {
   WRAPPED_CONTROL_ATTRS,
 } from "../schema/controlAttrs";
 import { guardedCommand } from "../schema/guards";
-import { inheritCellAttrs, type TableRect } from "./format";
+import {
+  bodyRowAttrs,
+  inheritCellAttrs,
+  type NodeAttrs,
+  type TableRect,
+} from "./format";
+import { rowPositionAt } from "./rowResize";
+import { isCoveredFromAbove } from "./rows";
 import { cellWidthForGridCol, gridSpanWidth, tableGridCols } from "./widths";
 
 interface TableAfterChange {
@@ -127,6 +137,88 @@ function mergedCellWidth(rect: TableRect, source: PMNode): TableWidth | null {
   return spanned === null ? reference : withWidthNumber(reference, spanned);
 }
 
+/** The grid positions of one row that lie beside the merged block */
+function besideMerge({ map, left, right }: TableRect, row: number): number[] {
+  return Array.from({ length: map.width }, (_, col) => col)
+    .filter((col) => col < left || col >= right)
+    .map((col) => row * map.width + col);
+}
+
+/**
+ * The rows the merge leaves with no cell of their own, topmost first: every column of theirs is
+ * either merged into the cell above or already covered by another cell reaching down.
+ */
+function rowsLeftBare(rect: TableRect): number[] {
+  const { map, top, bottom } = rect;
+  return Array.from(
+    { length: bottom - top - 1 },
+    (_, index) => top + 1 + index
+  ).filter((row) =>
+    besideMerge(rect, row).every((index) => isCoveredFromAbove(map, row, index))
+  );
+}
+
+function statedHeightPt(row: PMNode): number {
+  return toRowFormat(row.attrs.format)?.height?.pt ?? 0;
+}
+
+/**
+ * What the row above carries once the row below has gone into it.
+ *
+ * It takes both heights, as a floor even where they were exact: the cells' texts now stand one
+ * above the other, and an exact height would cut them off. It is a header row only where both
+ * were, since a header repeats whatever text it holds on every page.
+ */
+function joinedRowAttrs(above: PMNode, below: PMNode): NodeAttrs {
+  const leavesHeader =
+    repeatsHeader(above.attrs.format) && !repeatsHeader(below.attrs.format);
+  const attrs = leavesHeader ? bodyRowAttrs(above.attrs) : above.attrs;
+  const { trPr } = attrs;
+  const edited = editRowHeightFloor(
+    typeof trPr === "string" ? trPr : null,
+    statedHeightPt(above) + statedHeightPt(below)
+  );
+  return edited
+    ? { ...attrs, trPr: edited.trPr, format: toRowFormat(edited.format) }
+    : attrs;
+}
+
+/**
+ * Takes each row the merge left bare into the row above it.
+ *
+ * Neither the model nor a file opened into it holds a row whose every cell continues a merge
+ * (`docx/importTable`), and upstream fills such a row with a new cell, which stands past the edge
+ * of the grid. The cells reaching down through the row are one row shorter without it.
+ */
+function joinBareRows(tr: Transaction, rect: TableRect): void {
+  const { map, tableStart } = rect;
+  const tablePos = tableStart - 1;
+  const merged = map.map[rect.top * map.width + rect.left];
+
+  for (const row of rowsLeftBare(rect).reverse()) {
+    const covering = besideMerge(rect, row).map((index) => map.map[index]);
+    for (const pos of new Set([merged, ...covering])) {
+      const at = tr.mapping.map(tableStart + pos);
+      const cell = tr.doc.nodeAt(at);
+      if (!cell) continue;
+      tr.setNodeMarkup(at, null, {
+        ...cell.attrs,
+        rowspan: spanCount(cell.attrs.rowspan) - 1,
+      });
+    }
+
+    const current = tr.doc.nodeAt(tablePos);
+    if (!current) return;
+    const rowPos = rowPositionAt(tablePos, current, row);
+    tr.delete(rowPos, rowPos + current.child(row).nodeSize);
+    tr.setNodeMarkup(
+      rowPositionAt(tablePos, current, row - 1),
+      null,
+      joinedRowAttrs(current.child(row - 1), current.child(row))
+    );
+  }
+}
+
 function writeMergedFormat(
   tr: Transaction,
   rect: TableRect,
@@ -150,7 +242,8 @@ function writeMergedFormat(
  * what they ask about.
  *
  * The size of the merged cell (colspan, rowspan, colwidth) keeps whatever upstream
- * decided, and its formatting comes from the top-left cell.
+ * decided, less the rows that go with the merge (`joinBareRows`), and its formatting comes from
+ * the top-left cell.
  */
 export function buildMergeCellsTransaction(
   state: EditorState
@@ -164,6 +257,7 @@ export function buildMergeCellsTransaction(
   const tr = captured[0];
   if (!tr || !source) return null;
 
+  joinBareRows(tr, rect);
   writeMergedFormat(tr, rect, source);
   return tr;
 }

@@ -28,7 +28,7 @@ Every structural command is a `TableCommand`, `(state, dispatch?) => boolean`.
 | `addColumnBefore`, `addColumnAfter` | Adds a column to the left or right of the current one. |
 | `deleteRow`, `deleteColumn` | Removes the current row or column. |
 | `deleteTable` | Removes the whole table. |
-| `mergeCells` | Merges the selected block into one cell. |
+| `mergeCells` | Merges the selected block into one cell. A row left with no cell of its own, as when whole rows are merged, is removed. |
 | `splitCell` | Splits the merged cell the caret sits in. |
 
 `isInTable(state)` reports whether the caret is inside a table.
