@@ -10,10 +10,12 @@ import { type Command, type EditorState, Plugin } from "prosemirror-state";
 import { goToNextCell, selectionCell } from "prosemirror-tables";
 import { canSplit } from "prosemirror-transform";
 import { splitParagraphAttrs } from "../../docx/cloning";
+import { runPropsOf, withMarkRunProps } from "../../docx/paragraphMark";
 import { toParagraphFormat } from "../../model/format";
 import { docxSchema } from "../../schema";
 import { isBlockControl } from "../../schema/controlAttrs";
 import { editShut, transactionAllowed } from "../../schema/guards";
+import { drawsNothing } from "../../schema/locks";
 import type { NoteKind } from "../../schema/stories";
 import { buildAddRowAfterTransaction } from "../../table/rows";
 import {
@@ -37,10 +39,12 @@ import {
 } from "../commands/listCommands";
 import { insertEndnote, insertFootnote } from "../commands/noteCommands";
 import { insertTab, moveAcrossTab } from "../commands/tabCommands";
+import { marksWrittenAt } from "../formatSource";
 import {
   deleteBeyondEmptyControlsAfter,
   deleteBeyondEmptyControlsBefore,
 } from "../inlineControlEdits";
+import { paragraphPPr } from "../paragraphEdits";
 import { openLinkPanel } from "./linkPanel";
 
 const insertTabFromKeyboard: Command = (state, dispatch, view) => {
@@ -107,6 +111,8 @@ const addRowPastLastCell: Command = (state, dispatch) => {
  * The newly created paragraph inherits the original paragraph's formatting as is (the same
  * behavior as Word), but not what named the original: `docx/cloning` decides which half carries
  * the identifiers and which one carries the section break.
+ * A line begun behind the text goes on in the look the caret was writing with, which the new
+ * paragraph's mark holds so that it is still there after the caret leaves the line, and in the file.
  *
  * The half left standing is rewritten only where the policy actually changed something, so an
  * ordinary Enter stays the single step it was and reaches no further than the spot it split.
@@ -124,7 +130,17 @@ const splitParagraph: Command = (state, dispatch) => {
   if (parent.type !== docxSchema.nodes.paragraph) return false;
 
   const { before, after } = splitParagraphAttrs(parent);
-  const types = [{ type: docxSchema.nodes.paragraph, attrs: after }];
+  const behindText = parent.cut($at.parentOffset).children.every(drawsNothing);
+  const next = behindText
+    ? {
+        ...after,
+        pPr: withMarkRunProps(
+          paragraphPPr(parent),
+          runPropsOf(marksWrittenAt(state, state.selection.$from))
+        ),
+      }
+    : after;
+  const types = [{ type: docxSchema.nodes.paragraph, attrs: next }];
   if (!canSplit(tr.doc, at, 1, types)) return false;
   if (dispatch) {
     const beforePos = $at.before();

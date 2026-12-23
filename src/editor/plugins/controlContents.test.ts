@@ -572,7 +572,7 @@ describe("taking back a composition over everything a control holds", () => {
 describe("a composition over a control inside another", () => {
   const HINT = "<w:showingPlcHdr/>";
   const TEMPORARY = "<w:temporary/>";
-  const HELD = boldRun(PLACEHOLDER);
+  const HELD = run(PLACEHOLDER);
 
   /** Controls inside one another, each given by its properties, outermost first */
   const nested = (...props: readonly string[]) =>
@@ -637,7 +637,7 @@ describe("a composition over a control inside another", () => {
   });
 
   it("leaves off a format switched off beside the emptied control", () => {
-    const opened = open(between(nested(HINT)));
+    const opened = open(between(control(boldRun(PLACEHOLDER))));
     const emptied = overPlaceholder(opened.state);
     const deleted = emptied.apply(emptied.tr.deleteSelection());
     const { doc } = type(runCommand(deleted, toggleBold), "new");

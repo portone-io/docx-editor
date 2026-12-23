@@ -207,7 +207,7 @@ export function editShut(state: EditorState, intent: EditIntent): boolean {
  * A stretch of no length holds nothing to mark or to put away, so whatever the command would do to
  * a stretch it is an insertion there.
  */
-function intentOver(
+export function intentOver(
   from: number,
   to: number,
   kind: "mark" | "replace"

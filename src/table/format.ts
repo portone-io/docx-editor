@@ -13,6 +13,7 @@ import {
   type CloneSide,
   newCellParagraphAttrs,
 } from "../docx/cloning";
+import { cellRunProps, withMarkRunProps } from "../docx/paragraphMark";
 import { type GridRect, withoutRepeatedHeader } from "../docx/tableFormatting";
 import { toRowFormat } from "../model/format";
 
@@ -63,20 +64,38 @@ export function inheritCellAttrs(
   return { ...CLONE_POLICIES.tableCell.attrs(cell, side), ...overrides };
 }
 
-/**
- * The empty paragraph a new cell starts with, made like the reference cell's first paragraph
- * holding text, or its first where none does. null for a cell holding no paragraph.
- */
-export function inheritCellParagraph(cell: PMNode): PMNode | null {
+/** The cell's first paragraph holding text, or its first where none does. null for one holding none */
+function leadingParagraph(cell: PMNode): PMNode | null {
   const paragraphs: PMNode[] = [];
   cell.descendants((node) => {
     if (node.type.name === "paragraph") paragraphs.push(node);
     return !node.isTextblock;
   });
-  const source =
+  return (
     paragraphs.find((paragraph) => paragraph.textContent !== "") ??
-    paragraphs[0];
-  return source ? source.type.create(newCellParagraphAttrs(source)) : null;
+    paragraphs[0] ??
+    null
+  );
+}
+
+/**
+ * The empty paragraph a cell of a new row starts with, made like the leading paragraph of the
+ * reference cell and written in the look of its text. null for a cell holding no paragraph.
+ */
+export function inheritCellParagraph(cell: PMNode): PMNode | null {
+  const source = leadingParagraph(cell);
+  if (!source) return null;
+  const attrs = newCellParagraphAttrs(source);
+  const pPr = withMarkRunProps(attrs.pPr, cellRunProps(cell, source));
+  return source.type.create({ ...attrs, pPr });
+}
+
+/** The same for a cell of a new column, which takes the look of the text alone */
+export function inheritCellText(cell: PMNode): PMNode | null {
+  const source = leadingParagraph(cell);
+  if (!source) return null;
+  const pPr = withMarkRunProps(null, cellRunProps(cell, source));
+  return source.type.create({ pPr });
 }
 
 /**

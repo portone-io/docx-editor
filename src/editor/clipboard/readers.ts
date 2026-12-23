@@ -1,4 +1,4 @@
-import { Fragment, type ResolvedPos, Slice } from "prosemirror-model";
+import { Fragment, type Mark, Slice } from "prosemirror-model";
 import { NO_NEW_LISTS } from "../../numbering/listRegistry";
 import { docxSchema } from "../../schema";
 import { toPieces } from "../plainText";
@@ -47,10 +47,9 @@ export const DEFAULT_READERS: readonly ClipboardReader[] = [
 /**
  * Plain text as content of this document: docx has no character for a line break or a tab stop,
  * so those become the elements it does have, and the rest keeps the formatting in force where it
- * is put.
+ * is put, which these marks are.
  */
-export function plainTextSlice(text: string, $context: ResolvedPos): Slice {
-  const marks = $context.marks();
+export function plainTextSlice(text: string, marks: readonly Mark[]): Slice {
   const nodes = toPieces(text).map((piece) => {
     if ("text" in piece) return docxSchema.text(piece.text, marks);
     if (piece.node === "hardBreak") {

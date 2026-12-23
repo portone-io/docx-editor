@@ -7,4 +7,3 @@ It used to take the height, shading and borders alone, so a price typed below a 
 A body row that has only a header row to take it from still starts with plain paragraphs.
 
 A page break before the paragraph, a frame around it and tracked changes on it are not copied.
-The bold, size, or color set on the text itself is not copied either.

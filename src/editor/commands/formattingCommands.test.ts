@@ -302,7 +302,8 @@ describe("applying formatting at the caret", () => {
     const typed = bolded.apply(bolded.tr.insertText("new text", 1));
 
     expect(documentXmlOf(typed.doc, session)).toContain(
-      "<w:p><w:r><w:rPr><w:b/><w:bCs/></w:rPr>" +
+      "<w:p><w:pPr><w:rPr><w:b/><w:bCs/></w:rPr></w:pPr>" +
+        "<w:r><w:rPr><w:b/><w:bCs/></w:rPr>" +
         '<w:t xml:space="preserve">new text</w:t></w:r></w:p>'
     );
   });
@@ -713,8 +714,8 @@ describe("formatting a selection that runs over locked text", () => {
 
 /**
  * Character formatting reaches characters, and the boundary between two paragraphs holds none:
- * Word would format the paragraph mark there, which this editor does not model, so the stretch
- * leaves the commands nothing to reach and every one of them says so.
+ * Word would format the paragraph mark there, which this editor does only for a line showing no
+ * text, so the stretch leaves the commands nothing to reach and every one of them says so.
  */
 describe("a selection covering a paragraph boundary and no character", () => {
   const TWO_PARAGRAPHS =

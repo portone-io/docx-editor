@@ -3,7 +3,7 @@
 import type { Command, EditorState } from "prosemirror-state";
 import { editShut, openStretches } from "../../../schema/guards";
 import { runPropertyCommands } from "./propertyCommands";
-import { textPieces } from "./shared";
+import { emptyLinePieces, textPieces } from "./shared";
 
 /**
  * Whether character formatting reaches anything where the selection stands, which is what a
@@ -11,6 +11,7 @@ import { textPieces } from "./shared";
  *
  * A selection running over a lock keeps its say, because the locked pieces are left out rather
  * than the whole edit refused; only a selection the lock leaves nothing of has nothing to format.
+ * An empty line counts, since its paragraph mark takes the formatting.
  * A caret formats no text of its own - it stages the formatting for the text typed next - so what
  * settles it is whether that text could go in at all.
  */
@@ -18,7 +19,9 @@ export function canFormatText(state: EditorState): boolean {
   if (state.selection.empty) {
     return !editShut(state, { kind: "insert", at: state.selection.from });
   }
-  return openStretches(state, textPieces(state), "mark").length > 0;
+  return [textPieces, emptyLinePieces].some(
+    (pieces) => openStretches(state, pieces(state), "mark").length > 0
+  );
 }
 
 const bold = runPropertyCommands("bold");

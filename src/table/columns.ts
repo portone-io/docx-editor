@@ -29,6 +29,7 @@ import { joinBareRows } from "./bareRows";
 import {
   colwidthOf,
   inheritCellAttrs,
+  inheritCellText,
   type NodeAttrs,
   type TableGridMap,
   type TableRect,
@@ -206,7 +207,8 @@ function insertColumnWithFormat(
     const attrs = referenceCell
       ? newColumnCellAttrs(rect, referenceCell, referencePos, referenceGridCol)
       : null;
-    const node = type.createAndFill(attrs);
+    const paragraph = referenceCell ? inheritCellText(referenceCell) : null;
+    const node = type.createAndFill(attrs, paragraph);
     if (!node) continue;
     tr.insert(
       tr.mapping.map(tableStart + map.positionAt(row, col, table)),
